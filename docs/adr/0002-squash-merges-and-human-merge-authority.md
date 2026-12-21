@@ -1,6 +1,6 @@
 # 0002. PRs carry many verified commits; the default branch takes squash merges by humans only
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-21, gfvioli; #3)
 - **Date:** 2026-12-21
 
 ## Context

@@ -1,6 +1,6 @@
 # 0003. countersign ships as a `uv tool`; repositories carry managed files pinned to a version and updated by PR
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-21, gfvioli; #3)
 - **Date:** 2026-12-21
 
 ## Context

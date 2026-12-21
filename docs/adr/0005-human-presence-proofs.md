@@ -1,6 +1,6 @@
 # 0005. Human-only actions require a presence proof from the human's signing key; guard overrides are signed, scoped and expiring
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-21, gfvioli; #3)
 - **Date:** 2026-12-21
 
 ## Context

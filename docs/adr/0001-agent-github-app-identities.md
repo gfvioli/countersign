@@ -1,6 +1,6 @@
 # 0001. Every agent acts under its own GitHub App identity; every commit is verified
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-21, gfvioli; #3)
 - **Date:** 2026-12-21
 
 ## Context

@@ -1,6 +1,6 @@
 # 0004. GitHub-side checks are authoritative; local guard and hooks are fail-closed early feedback
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-21, gfvioli; #3)
 - **Date:** 2026-12-21
 
 ## Context
