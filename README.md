@@ -14,13 +14,14 @@ Global Git subcommands symlinked into `~/.local/bin`:
 
 ```sh
 ln -sf ~/code/mine/repo-skeleton/scripts/git-scaffold      ~/.local/bin/git-scaffold
+ln -sf ~/code/mine/repo-skeleton/scripts/git-agent         ~/.local/bin/git-agent
 ln -sf ~/code/mine/repo-skeleton/scripts/git-agent-commit  ~/.local/bin/git-agent-commit
 ln -sf ~/code/mine/repo-skeleton/scripts/git-agent-push    ~/.local/bin/git-agent-push
 ln -sf ~/code/mine/repo-skeleton/scripts/git-setup-signing ~/.local/bin/git-setup-signing
 ```
 
 - `git scaffold [--force]` — imports/updates workflow files in any new or existing repo and enables `.githooks`.
-- `git agent-commit -m "..."` — commits locally as `gfvioli-piagent[bot]` with `commit.gpgsign=false` and `SSH_AUTH_SOCK=""` (never prompts you or touches your SSH key).
+- `git agent <commit|rebase|cherry-pick|revert|merge|pull|am> ...` — runs any commit-creating git command with committer `gfvioli-piagent[bot]`. Signing is disabled, signing programs are replaced by `false` and `SSH_AUTH_SOCK=""`, so it never prompts you or touches your SSH key. `git agent-commit -m "..."` is an alias for `git agent commit`.
 - `git agent-push [--force-with-lease]` — pushes feature-branch bot commits via GitHub's Git Database API using `gh-app-token`, so **GitHub cryptographically signs every commit on behalf of `gfvioli-piagent[bot]` (`Verified`)** with zero prompts to you.
 - `git setup-signing` — interactive human-only setup that generates a passphrase-protected `~/.ssh/id_ed25519_signing` key, updates `~/.ssh/allowed_signers`, and enables SSH signing in `~/.gitconfig.local`.
 

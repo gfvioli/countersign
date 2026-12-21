@@ -51,10 +51,10 @@ Separate **architectural design** from **code execution** using a mandatory desi
    - `docs/status.md`: concise (<100 lines) live snapshot of `main` and active milestone pointers.
    - `docs/sessions/YYYY-MM-DD-session-N.md`: append-only session logs ending with a **`## Handover`** section (state on `main`, exact next wave, human gates, and gotchas) so any agent harness or model can pick up seamlessly.
 3. **Conflict-free waves & no stacked PRs.**
-   - Always branch from up-to-date `main` (`git checkout main && git pull`).
+   - Always branch from up-to-date `main` (`git checkout main && git pull --ff-only`).
    - Group concurrent autonomous work into **orthogonal waves of 2–4 PRs** touching disjoint modules/files rather than opening 15–20 overlapping PRs that thrash lockfiles, schemas, and CI minutes. Land foundational core/trait changes before fanning out to downstream consumers.
    - Avoid stacked PRs. If stacking is unavoidable, rebase onto `main` and retarget the PR base as soon as the parent PR merges.
-   - **After any merge to `main`**, immediately check open PRs for conflicts (`gh pr list --json number,mergeable`); rebase, re-run local checks, force-push (`--force-with-lease`), and refresh commit-SHA permalinks in the PR body.
+   - **After any merge to `main`**, immediately check open PRs for conflicts (`gh pr list --json number,mergeable`); rebase (`git fetch origin && git agent rebase origin/main`), re-run local checks, `git agent-push --force-with-lease`, and refresh commit-SHA permalinks in the PR body.
 
 ---
 
@@ -75,10 +75,14 @@ Separate **architectural design** from **code execution** using a mandatory desi
 
 1. **Strict identity separation: agents sign commits as `gfvioli-piagent[bot]`, NEVER as the human.**
    - Human maintainers sign their own commits personally with a passphrase-protected SSH signing key (`commit.gpgsign = true`). **Agents must never sign commits on the human's behalf or author commits under the human's personal name/email.**
-   - Locally, agents commit exclusively via **`git agent-commit`** (which sets `gfvioli-piagent[bot]`, clears `SSH_AUTH_SOCK`, disables local SSH signing, and adds DCO `-s`; direct `git commit` is blocked by harness guardrails):
+   - Locally, agents run **every commit-creating git command through `git agent <subcommand>`**: `commit`, `rebase`, `cherry-pick`, `revert`, `merge`, `am` and `pull`. It runs them as committer `gfvioli-piagent[bot]` with signing disabled, signing programs replaced by `false` (so a stray `-S` fails instead of using the human's key) and `SSH_AUTH_SOCK` cleared. It adds DCO `-s` to `commit`, `revert` and `cherry-pick`. The raw forms are blocked by harness guardrails, except `git pull --ff-only` and `git merge --ff-only`, which create no commits. `git agent-commit` is an alias for `git agent commit`.
      ```sh
-     git agent-commit -m "feat(core): <summary>"
+     git agent commit -m "feat(core): <summary>"
+     git agent rebase origin/main            # also --continue / --abort / --skip
+     git agent cherry-pick <sha>
+     git agent revert <sha>
      ```
+   - Rebase and cherry-pick keep the original author. If an agent rewrites one of the human's commits, it becomes unsigned, and `git agent-push` refuses to publish it as the bot. Ask the human to re-sign it instead.
    - Follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat(scope): ...`, `fix(scope): ...`, `docs: ...`, `ci: ...`, `refactor: ...`, `test: ...`).
 2. **Push & sign as the GitHub App (`git agent-push`) and open PRs via the bot token:**
    - Agents push feature branches exclusively via **`git agent-push`** (or `git agent-push --force-with-lease` after rebasing; raw `git push` is blocked by harness guardrails). `git agent-push` uses `~/.local/bin/gh-app-token` and GitHub's Git Database API to cryptographically sign every commit on GitHub **as `gfvioli-piagent[bot]` (`Verified`)**—satisfying `required_signatures` across all merge strategies with zero human prompts:

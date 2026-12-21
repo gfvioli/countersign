@@ -11,7 +11,8 @@ case "$subject" in
   Merge\ *|Revert\ *|fixup!\ *|squash!\ *)
     ;;
   *)
-    if ! printf '%s\n' "$subject" | grep -qE '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore)(\([a-zA-Z0-9_,./-]+\))?!?: .+'; then
+    types='(feat|fix|docs|style|refactor|perf|test|build|ci|chore)'
+    if ! printf '%s\n' "$subject" | grep -qE "^${types}(,${types})*(\([a-zA-Z0-9_,./-]+\))?!?: .+"; then
       echo "commit-msg: subject must follow Conventional Commits (e.g. 'feat(core): ...' or 'docs: ...')." >&2
       echo "  got: $subject" >&2
       exit 1
@@ -20,6 +21,6 @@ case "$subject" in
 esac
 
 if ! grep -qE '^Signed-off-by: .+ <.+>' "$msg_file"; then
-  echo "commit-msg: missing 'Signed-off-by:' trailer. Commit with 'git commit -s' (see AGENTS.md §5)." >&2
+  echo "commit-msg: missing 'Signed-off-by:' trailer. Commit with 'git commit -s' (see AGENTS.md)." >&2
   exit 1
 fi
