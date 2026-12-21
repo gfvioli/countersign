@@ -208,6 +208,15 @@ class WorkflowGuardTests(unittest.TestCase):
             evaluate_tool_call("bash", {"command": "echo $(~/.local/bin/gh-app-token)"}),
         )
 
+    def test_every_app_credentials_dir_is_protected(self) -> None:
+        for d in ("gfvioli-piagent", "gfvioli-personal-piagent", "gfvioli-piagent-personal", "acme-piagent"):
+            for path in (f"/home/gfvioli/.config/{d}/private-key.pem", f"~/.config/{d}/app-id"):
+                self.assertTrue(evaluate_tool_call("read", {"path": path}), path)
+            self.assertTrue(evaluate_tool_call("bash", {"command": f"cat ~/.config/{d}/private-key.pem"}), d)
+            self.assertTrue(evaluate_tool_call("bash", {"command": f"ls $HOME/.config/{d}"}), d)
+        for path in ("/home/gfvioli/.config/git/config", "/home/gfvioli/.config/pianist/notes"):
+            self.assertEqual(evaluate_tool_call("read", {"path": path}), [], path)
+
     def test_blocks_manual_adr_acceptance_but_allows_proposed_and_amendments(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             adr_dir = Path(tmp) / "docs" / "adr"

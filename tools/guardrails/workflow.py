@@ -11,7 +11,7 @@ Mechanically enforces the hard boundaries in AGENTS.md across agent harnesses:
   - no-package-publish:      Agents never publish packages or cut GitHub releases.
   - no-ci-cancel:            Agents never cancel running GitHub Actions workflows.
   - no-hook-bypass:          Agents never pass --no-verify or unset core.hooksPath.
-  - no-secret-key-access:    Agents never read ~/.ssh/, ~/.config/gfvioli-piagent/, or dump tokens.
+  - no-secret-key-access:    Agents never read ~/.ssh/, ~/.config/*piagent*/, or dump tokens.
   - no-adr-manual-accept:    New ADRs/Amendments start as Proposed; adr-accept.yml marks Accepted.
 
 Exit codes:
@@ -247,8 +247,10 @@ def _command_views(cmd: str, depth: int = 0) -> list[str]:
 
 
 _SECRET_DIR_RE = re.compile(
-    r"(?:~|\$HOME|/home/[^/\s'\"]+)/(?:\.config/gfvioli-piagent|\.ssh)(?:/|\b|$)"
+    r"(?:~|\$HOME|/home/[^/\s'\"]+)/(?:\.config/[^/\s'\"]*piagent[^/\s'\"]*|\.ssh)(?:/|\b|$)"
 )
+# Any GitHub App credentials directory (`~/.config/*piagent*`, one per agent identity).
+_SECRET_PATH_RE = re.compile(r"/\.config/[^/]*piagent[^/]*(?:/|$)")
 _APP_TOKEN_ANY_RE = re.compile(r"\bgh-app-token\b")
 _APP_TOKEN_ALLOWED_RE = re.compile(
     r"GH_TOKEN=\"?\$\(\s*(?:~|\$HOME|/home/[^/\s)]+)?/\.local/bin/gh-app-token\s*\)\"?\s+"
@@ -339,7 +341,7 @@ def _check_shell(cmd: str) -> list[Violation]:
         hits.append(
             Violation(
                 "no-secret-key-access",
-                "Never read, list, or modify SSH keys (~/.ssh/) or app credentials (~/.config/gfvioli-piagent/) (AGENTS.md).",
+                "Never read, list, or modify SSH keys (~/.ssh/) or app credentials (~/.config/*piagent*/) (AGENTS.md).",
                 m_sec.group(0),
             )
         )
@@ -363,11 +365,11 @@ def _check_path_and_edits(tool: str, args: dict) -> list[Violation]:
         return hits
 
     expanded = os.path.expanduser(raw_path).replace("\\", "/")
-    if "/.config/gfvioli-piagent" in expanded or "/.ssh/" in f"{expanded}/":
+    if _SECRET_PATH_RE.search(expanded) or "/.ssh/" in f"{expanded}/":
         hits.append(
             Violation(
                 "no-secret-key-access",
-                "Never access private keys or credentials in ~/.ssh/ or ~/.config/gfvioli-piagent/ (AGENTS.md).",
+                "Never access private keys or credentials in ~/.ssh/ or ~/.config/*piagent*/ (AGENTS.md).",
                 raw_path,
             )
         )
@@ -504,7 +506,7 @@ def main(argv: list[str]) -> int:
                 if r.id not in listed:
                     listed.add(r.id)
                     print(f"{r.id:24} {r.why}")
-            print(f"{'no-secret-key-access':24} Never read ~/.ssh/, ~/.config/gfvioli-piagent/, or raw app tokens.")
+            print(f"{'no-secret-key-access':24} Never read ~/.ssh/, ~/.config/*piagent*/, or raw app tokens.")
             print(f"{'no-adr-manual-accept':24} Never mark ADRs Accepted by hand; adr-accept.yml owns acceptance.")
             return 0
     except Exception as exc:  # noqa: BLE001 - fail closed
