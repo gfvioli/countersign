@@ -34,5 +34,5 @@ Gian decided (issue #2) that PRs may contain multiple commits, and that merges i
 - **Trade-offs / obligations:**
   - PR titles matter, because they become history.
   - Updating managed files arrives as its own PR ([ADR 0003](0003-distribution-and-managed-files.md)).
-  - On a single-maintainer repository, the maintainer's *own* PRs need the "pull request" bypass mode to merge without a second human.
+  - On a single-maintainer repository, **agent PRs need only the maintainer's approval**: the bot opened them and the bot pushed them. The maintainer needs the "pull request" bypass mode only when they **opened the PR themselves** (GitHub never lets authors approve their own PRs), or **made the latest push** to it (the most recent push must be approved by someone other than its pusher). The bypass is not needed again once the agent pushes after them.
   - If black-box verification shows that "restrict updates" does not stop App merges, R7 falls back to the guard and becomes a documented trust assumption, through an amendment to this ADR.

@@ -85,6 +85,7 @@ The App has `contents: write`, so it could call the merge API. Under "restrict u
 1. A PR merge counts as an update under "restrict updates", for both an App token and a maintainer, in `pull_request` bypass mode. If it does not, the fallback is R7 at L1 only, documented as a trust assumption. R6 and R19 still hold: no merge happens without a human code owner's approval.
 2. Whether an App's review approval counts toward the required approval count. R6 makes the answer irrelevant for code-owner paths, and the test records it for the summary.
 3. Whether an agent whose App is installed only on a **fork** can open the PR into the upstream repository with its installation token ([0001](0001-overview-and-trust-model.md), contribution flows). If it can't, the contributor opens it, and `countersign` prints the exact `gh pr create` command for the human.
+4. Whether the `adr-accept` status commit (pushed with `GITHUB_TOKEN`) dismisses the approval and needs a second approval (see "ADR acceptance under the rulesets"). If it does, document the two-click flow in `AGENTS.md`.
 
 ### R16: the human's `gh` login
 
@@ -103,6 +104,26 @@ The human uses their own `gh` freely in their own terminal; the guard only sees 
    - The CODEOWNERS managed block.
 2. **Apply** only after a presence proof, with the human's own `gh` login. Rulesets are matched by name: created if missing, updated in place if they drift. Rulesets that countersign does not own are left untouched and reported.
 3. `--plan` alone is not human-only and needs no proof. `doctor` runs it and reports drift.
+
+### Who can approve: author, last pusher and bypass
+
+GitHub never counts a PR author's approval of their own PR, and R6 requires the most recent push to be approved by someone other than its pusher. For a single maintainer:
+
+| PR opened by | Latest push by | Maintainer's approval sufficient? |
+| --- | --- | --- |
+| Agent (bot) | Agent (bot) | **Yes**: the normal case, no bypass needed |
+| Agent (bot) | Maintainer | No: needs the bypass, or another human, or the agent pushes again |
+| Maintainer | anyone | No: the author can't approve, so it needs the bypass ("pull request" mode) or another human |
+
+### ADR acceptance under the rulesets
+
+countersign keeps the ledge-rs mechanism, which Gian chose (2026-12-21) because it works well there. When an ADR approver approves, `adr-accept.yml` makes a GitHub-signed commit on the PR branch that turns `Proposed` into `Accepted (date, approver; #PR)`. Then the PR is merged. The managed workflow is synced from ledge-rs's newer copy in wave 1.
+
+How it interacts with R6 (to verify in wave 4):
+
+- The status commit is a new push after the approval. With "dismiss stale approvals" and "most recent push approved", **ADR PRs are expected to need a second approval click** after the status commit. The commit's pusher is `github-actions`, so the maintainer is allowed to approve it. Non-ADR PRs are unaffected.
+- The **after-merge** job (a direct commit to `main` when a PR was merged before the approval hook ran) cannot run under "PR required, no bypass". With required approvals, the on-approval job always runs before a merge, so this path should not be needed. If a race occurs, the job fails visibly, and the status is fixed through a normal PR.
+- **`github-actions` is never added as a bypass actor.** Any workflow running with `contents: write` could then push to `main`, including a workflow modified inside a same-repository PR.
 
 ### The CI policy workflow
 
