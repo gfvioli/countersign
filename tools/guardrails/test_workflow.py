@@ -43,15 +43,22 @@ class WorkflowGuardTests(unittest.TestCase):
             hits = evaluate_tool_call("run_command", {"CommandLine": cmd})
             self.assertEqual(hits, [], f"unexpected block for: {cmd} -> {hits}")
 
-    def test_blocks_direct_main_push_but_allows_feature_branch(self) -> None:
-        self.assertTrue(
-            evaluate_tool_call("Bash", {"command": "git push origin main"}),
-        )
-        self.assertTrue(
-            evaluate_tool_call("Bash", {"command": "git push --force origin HEAD:main"}),
+    def test_blocks_raw_git_push_and_main_push_but_allows_git_agent_push(self) -> None:
+        hits_main = evaluate_tool_call("Bash", {"command": "git push origin main"})
+        self.assertTrue(any(h.rule_id == "no-direct-main-push" for h in hits_main))
+
+        hits_agent_main = evaluate_tool_call("Bash", {"command": "git agent-push origin main"})
+        self.assertTrue(any(h.rule_id == "no-direct-main-push" for h in hits_agent_main))
+
+        hits_raw_branch = evaluate_tool_call("Bash", {"command": "git push -u origin feat/audit-log"})
+        self.assertTrue(any(h.rule_id == "no-unsigned-agent-push" for h in hits_raw_branch))
+
+        self.assertEqual(
+            evaluate_tool_call("Bash", {"command": "git agent-push"}),
+            [],
         )
         self.assertEqual(
-            evaluate_tool_call("Bash", {"command": "git push -u origin feat/audit-log"}),
+            evaluate_tool_call("Bash", {"command": "git agent-push --force-with-lease"}),
             [],
         )
 

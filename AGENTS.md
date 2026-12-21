@@ -73,19 +73,19 @@ Separate **architectural design** from **code execution** using a mandatory desi
 
 ## 5. Commits & pull requests
 
-1. **Strict identity separation: agents NEVER sign or author commits as the human.**
+1. **Strict identity separation: agents sign commits as `gfvioli-piagent[bot]`, NEVER as the human.**
    - Human maintainers sign their own commits personally with a passphrase-protected SSH signing key (`commit.gpgsign = true`). **Agents must never sign commits on the human's behalf or author commits under the human's personal name/email.**
-   - Agents commit exclusively via **`git agent-commit`** (which sets `gfvioli-piagent[bot] <370413297+gfvioli-piagent[bot]@users.noreply.github.com>`, clears `SSH_AUTH_SOCK`, disables `commit.gpgsign`, and adds DCO `-s`; direct `git commit` is blocked by harness guardrails):
+   - Locally, agents commit exclusively via **`git agent-commit`** (which sets `gfvioli-piagent[bot]`, clears `SSH_AUTH_SOCK`, disables local SSH signing, and adds DCO `-s`; direct `git commit` is blocked by harness guardrails):
      ```sh
      git agent-commit -m "feat(core): <summary>"
      ```
    - Follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat(scope): ...`, `fix(scope): ...`, `docs: ...`, `ci: ...`, `refactor: ...`, `test: ...`).
-   - **How `main`'s `required_signatures` is satisfied without agents holding a human key:** GitHub enforces `required_signatures` on `main` (not feature branches). When the human reviews, approves, and **Squash-merges** the PR on GitHub, GitHub cryptographically signs the resulting `main` commit with its web-flow key while preserving `Author: gfvioli-piagent[bot]`. (Human maintainers pushing/merging locally verify `git log --format='%h %G?' origin/main..HEAD` outputs `G`.)
-2. **Open PRs via the GitHub App bot token** (so the human can formally review and approve them):
-   ```sh
-   git push -u origin <branch>
-   GH_TOKEN=$(~/.local/bin/gh-app-token) gh pr create --title "<type>(<scope>): <summary>" --body-file /tmp/pr.md
-   ```
+2. **Push & sign as the GitHub App (`git agent-push`) and open PRs via the bot token:**
+   - Agents push feature branches exclusively via **`git agent-push`** (or `git agent-push --force-with-lease` after rebasing; raw `git push` is blocked by harness guardrails). `git agent-push` uses `~/.local/bin/gh-app-token` and GitHub's Git Database API to cryptographically sign every commit on GitHub **as `gfvioli-piagent[bot]` (`Verified`)**—satisfying `required_signatures` across all merge strategies with zero human prompts:
+     ```sh
+     git agent-push
+     GH_TOKEN=$(~/.local/bin/gh-app-token) gh pr create --title "<type>(<scope>): <summary>" --body-file /tmp/pr.md
+     ```
    *(Note: the bot token cannot re-run failed GitHub Actions workflows or read billing/security admin settings; ask the human to re-run flaky CI jobs, or use the human's `gh` login strictly for read-only queries.)*
 3. **PR description standards (`.github/pull_request_template.md`):**
    - Write in the **third person**.

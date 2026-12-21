@@ -69,10 +69,15 @@ SHELL_RULES: tuple[ShellRule, ...] = (
     ShellRule(
         "no-direct-main-push",
         re.compile(
-            rf"{_CMD_START}git\s+{_GIT_GLOBAL_OPTS}push\b[^\n;&|]*\b(?:origin|upstream)\s+"
+            rf"{_CMD_START}git\s+{_GIT_GLOBAL_OPTS}(?:push|agent-push)\b[^\n;&|]*\b(?:origin|upstream)?\s*"
             r"\+?(?:HEAD:)?(?:refs/heads/)?(?:main|master)\b"
         ),
         "Never push directly to main/master; push a feature branch and open a PR (AGENTS.md §1).",
+    ),
+    ShellRule(
+        "no-unsigned-agent-push",
+        re.compile(rf"{_CMD_START}git\s+{_GIT_GLOBAL_OPTS}push\b"),
+        "Agents must push via `git agent-push` (or `git agent-push --force-with-lease`) so commits are signed on GitHub as gfvioli-piagent[bot] (`Verified`), never unsigned or with a human key (AGENTS.md §5).",
     ),
     ShellRule(
         "no-package-publish",
