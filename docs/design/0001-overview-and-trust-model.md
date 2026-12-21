@@ -49,6 +49,7 @@ countersign (uv tool, Python package)              repository (managed files, pi
 ├── git-agent-push         push, GitHub-signed     ├── tools/countersign/  guard engine, policy check (stdlib-only)
 └── user config + credentials (per machine)        ├── .githooks/          commit-msg, pre-push
                                                    ├── .claude/ .pi/ .agents/   harness adapters → guard
+                                                   ├── .github/CODEOWNERS  managed block: human maintainers
                                                    ├── .github/workflows/countersign.yml   CI policy check
                                                    └── AGENTS.md           managed block + project sections
 GitHub: rulesets (applied by `countersign protect`), App installations, squash-only merges
@@ -73,8 +74,8 @@ What decides the flow is **where the agent's App is installed**, not who the per
 
   Example: **Alice contributes to countersign.** Her agent's App is `alice-agent`, owned by her account `alice`.
   1. Alice forks `gfvioli/countersign` to `alice/countersign` and installs `alice-agent` there.
-  2. Her agent commits with `git agent commit` and runs `git agent-push` against `alice/countersign`. The commits are `Verified` as `alice-agent[bot]`.
-  3. The PR from `alice:<branch>` into `gfvioli/countersign` is opened by the agent if its fork-installation token is allowed to. Otherwise Alice opens it with her own login (**to verify, wave 4**).
+  2. Her agent commits with `git agent commit` and runs `git agent-push` against her fork remote (passing `--base upstream/main` when `alice/countersign`'s `main` lags upstream; the identity resolver inspects Git's push remote so `gh repo fork` clones work without rewiring `origin`). The commits are `Verified` as `alice-agent[bot]`.
+  3. An installation token for `alice/countersign` has no installation on `gfvioli/countersign`. The PR from `alice:<branch>` into `gfvioli/countersign` is opened by the agent if GitHub permits cross-fork PR creation with a fork installation token (**to verify, wave 4 `#20`**); otherwise `git agent-push` prints the exact `gh pr create --repo gfvioli/countersign --head alice:<branch>` command for Alice to run with her own login.
   4. On the first PR, upstream CI fails R1 with "unknown agent `alice-agent[bot]`". Alice (or a maintainer) opens a small PR adding `alice-agent[bot]` to `[agents] accepted_bots`. A maintainer reviews and merges it, explicitly vouching for her agent.
   5. CI now classifies every commit as Alice's agent's or Alice's. Gian approves and squash-merges.
 
@@ -93,7 +94,7 @@ What decides the flow is **where the agent's App is installed**, not who the per
 
 ### Resource bounds
 
-The guard runs on every agent tool call: it parses one command, with no network access, and finishes in about 40 ms. The CI policy check makes one API call per PR commit, and PRs with more than 250 commits are rejected. Token minting makes two HTTPS calls and is cached per (identity, repository) until 5 minutes before expiry.
+The guard runs on every agent tool call: it parses one command, with no network access, and finishes in about 40 ms. The CI policy check verifies `pull_request.commits <= 250` on the PR metadata object (rejecting larger PRs, since GitHub's commit-list endpoint silently truncates at 250) and fetches the commits in 1–3 paginated list calls (`per_page=100`). Token minting makes two HTTPS calls and is cached per (identity, repository) until 5 minutes before expiry.
 
 ## Alternatives considered
 
@@ -105,10 +106,10 @@ The guard runs on every agent tool call: it parses one command, with no network 
 
 | Wave | Contents | Notes |
 | --- | --- | --- |
-| 1 | Package skeleton (`pyproject`, `uv tool install`). Move the guard into `tools/countersign/` and remove personal defaults (identity config, generic credential protection, `gh`-login rule). Neutral test fixtures. | Removes I4 violations before anyone else installs it |
+| 1 | Package skeleton (`pyproject`, `uv tool install`). Move the guard into `tools/countersign/` and remove personal defaults (identity config, generic credential protection, `gh`-login rule, L1 write-protection on guard/hook files). Neutral test fixtures. | Removes I4 violations before anyone else installs it; R16 temporarily keeps `GH_TOKEN=$(~/.local/bin/gh-app-token)` allowed alongside `countersign exec` until Wave 2 installs the shim |
 | 2 | Identities: config file, `identity add human/agent` (manifest flow), scopes, `token`, `git-agent` and `git-agent-push` reading the config, `doctor` (identity part) | Replaces `gh-app-token` and `git setup-signing` |
-| 3 | Distribution: `.countersign.toml`, lock file, `adopt`, `update` (3-way, managed blocks), migration of the current repos | Then ledge-rs #186 adopts a tagged version |
-| 4 | Enforcement on GitHub: CI policy workflow, `protect --plan/--apply`, human presence and `override` | Needs wave 2 (human identity) |
+| 3 | Distribution: `.countersign.toml`, lock file, `adopt`, `update` (managed blocks, `--from-source` self-sync), migration of the current repos | Then ledge-rs #186 adopts a tagged version |
+| 4 | Enforcement on GitHub: black-box verification (`#20`) first, then CI policy workflow, `protect --plan/--apply`, human presence and `override` | Needs wave 2 (human identity); `#20` de-risks `protect` and `policy.py` before coding |
 | 5 | TUI wizard (`init`), then the dashboard | Front end over waves 2–4 |
 
 ## References / Sources

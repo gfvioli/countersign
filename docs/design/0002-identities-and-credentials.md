@@ -20,10 +20,14 @@ Out of scope: identities on forges other than GitHub, and storing private keys i
 | --- | --- | --- | --- |
 | `~/.config/countersign/config.toml` | Human and agent identities, scopes, preferences. No secrets. | `0600` | read; never write (guard) |
 | `~/.config/countersign/credentials/<agent>/private-key.pem` | App private key | dir `0700`, file `0600` | nothing (guard blocks any access) |
+| `~/.config/countersign/credentials/human/allowed_signers` | Human presence-proof trust anchor ([0005](0005-human-presence-and-overrides.md)) | dir `0700`, file `0600` | nothing (guard blocks any access) |
 | `~/.cache/countersign/tokens/<agent>/<owner>__<repo>` | Cached installation token (`<expiry> <token>`) | dir `0700`, file `0600` | nothing (guard) |
-| `~/.config/countersign/git/human.gitconfig` | Human signing settings (`gpg.format=ssh`, `user.signingkey`, `commit.gpgsign=true`, `tag.gpgsign=true`), pulled in by one `[include]` line in the global git config | `0644` | read |
+| `~/.config/countersign/git/human.gitconfig` | Human signing settings (`gpg.format=ssh`, `user.signingkey`, `commit.gpgsign=true`, `tag.gpgsign=true`), pulled in by one `[include]` line in the global git config | `0644` | read; never write (guard) |
+| `~/.local/state/countersign/` | Audit log and signed override files ([0005](0005-human-presence-and-overrides.md)) | dir `0700`, files `0600` | read/revoke overrides; never write directly (guard) |
 
-The guard protects the **fixed roots** (`credentials/` and the token cache), plus `~/.ssh/`, the `gh` login (`~/.config/gh/`) and `~/.git-credentials`, **without reading the config**. A tampered config therefore cannot remove protection. The config may only *add* protected paths (`extra_protected_paths`). This is how the legacy directories (`~/.config/*piagent*`) stay protected until they are migrated.
+The guard protects the **fixed credential roots** (`~/.config/countersign/credentials/`, `~/.cache/countersign/tokens/`, `~/.ssh/`, `~/.config/gh/`, and `~/.git-credentials`) against both reads and writes **without reading the config**, scanning every string value in non-shell tool arguments as well as shell commands. It also write-protects `~/.config/countersign/`, `~/.local/state/countersign/`, and the `uv tool` installation paths (`~/.local/share/uv/tools/countersign`, `~/.local/bin/{countersign,git-agent,git-agent-push}`). A tampered config therefore cannot remove protection. The config may only *add* protected paths (`[guard] extra_protected_paths`). This is how the legacy directories (`~/.config/*piagent*`) stay protected until they are migrated.
+
+Secret and token files (`private-key.pem`, cached tokens) are always created with `O_CREAT | O_EXCL` at mode `0600` inside a `0700` directory before writing bytes—never written under default `umask` and `chmod`ded after.
 
 ### Configuration model
 
@@ -51,6 +55,9 @@ app_id = 0                         # filled in by `identity add` / `identity imp
 app_slug = "gfvioli-piagent"
 bot_user_id = 370413297
 scopes = ["guarapiche-labs/ledge-rs"]
+
+[guard]
+extra_protected_paths = ["~/.config/gfvioli-piagent", "~/.config/gfvioli-personal-piagent"]
 ```
 
 - The git identity is derived, never typed:
@@ -62,19 +69,24 @@ scopes = ["guarapiche-labs/ledge-rs"]
 
 ### Resolving the identity for a repository
 
-1. Determine the target `owner/repo`, from `--repo` or the `origin` remote. GitHub owners and names are compared case-insensitively.
+1. Determine the target `owner/repo`, from `--repo`, an explicit `<remote>` argument (`git agent-push <remote>`), or Git's effective push remote (`branch.<name>.pushRemote` → `remote.pushDefault` → `origin`). Checking the push remote first makes fork clones created by `gh repo fork` (where `origin` points upstream and the contributor's fork is `pushDefault`) resolve to the fork's App without rewiring remotes. GitHub owners and names are compared case-insensitively.
 2. Collect the agents whose scopes match. An exact `owner/repo` beats `owner/*`.
 3. Exactly one match at the highest specificity is used. **Zero matches** gives "no agent identity is allowed to work on owner/repo; run `countersign identity scope add`". **Two or more** gives an "ambiguous" error. Neither case falls back to anything.
 
 `git agent`, `git agent-push`, `countersign token` and `countersign exec` all use this one resolver. The repo-side `.countersign.toml` may further restrict which bots are accepted on PRs ([0004](0004-enforcement-layers.md)). It never grants anything locally.
 
+`git agent` and `git agent-push` enforce three invariants on top of the resolver:
+- **Exact bot authorship on push:** `git agent-push` verifies that every unsigned commit in the branch range has an author email equal to **the resolved agent identity's derived bot email** (not merely any `*[bot]@*`), so one contributor's agent rebasing a shared branch never silently re-authors another contributor's bot commits.
+- **Fork-aware base refs:** `git agent-push --base` accepts either `<branch>` (resolved on the push remote, falling back to `upstream/<branch>` when `upstream` exists and `<push-remote>/<branch>` is behind or missing) or an explicit `<remote>/<branch>` such as `--base upstream/main`. If the pushed remote is a fork and cross-repo PR creation via the fork installation token is not permitted, `git agent-push` prints the ready-to-run `gh pr create` command for the human contributor.
+- **Linear feature branches:** `git agent` rejects non-`--ff-only` `merge` and non-`--rebase`/`--ff-only` `pull` up front ("feature branches stay linear; run `git agent rebase`"), matching `git agent-push`'s single-parent commit requirement.
+
 ### Tokens
 
 - `countersign token [--repo owner/repo]`:
-  1. Builds an App JWT: RS256, `iat = now - 60 s`, `exp = now + 9 min`.
+  1. Builds an App JWT: RS256, `iat = now - 60 s`, `exp = now + 9 min`. To keep the package free of third-party crypto dependencies ([0003](0003-distribution-and-updates.md)), `countersign.github` signs the ASCII `header.payload` via `openssl dgst -sha256 -sign <private-key.pem>` with the signing input passed on `stdin` (so key material never enters `argv` or Python tracebacks). `init` and `doctor` verify `openssl` is available on `PATH`.
   2. Calls `GET /repos/{owner}/{repo}/installation`.
   3. Calls `POST /app/installations/{id}/access_tokens` with `repositories: [repo]`, so **the token only works on that one repository**. It may also narrow `permissions`.
-- Tokens are cached per (agent, repository) until 5 minutes before expiry. Cache writes are atomic (temporary file, then `rename`). Two processes minting at once is harmless: the last write wins.
+- Tokens are cached per (agent, lowercased `owner__repo`, split on the first `__` since GitHub owners cannot contain `_`) until 5 minutes before expiry. Cache writes are atomic (`0600` temporary file in the `0700` cache directory, then `rename`). Two processes minting at once is harmless: the last write wins.
 - `countersign exec [--repo …] -- <cmd…>` runs a command with `GH_TOKEN` and `GITHUB_TOKEN` set, and is the preferred form for agents. On any failure it aborts **before** running the command. That closes the hole where an empty `GH_TOKEN=$(…)` made `gh` fall back to the human's login.
 - `countersign token` prints the token only on success. On failure it exits non-zero and prints the invalid placeholder `countersign-token-failed` for the inline form.
 
@@ -92,7 +104,7 @@ This is a human-only command ([0005](0005-human-presence-and-overrides.md)). It 
    - `hook_attributes.active: false`;
    - `redirect_url`: the loopback callback;
    - `default_events: []`;
-   - `default_permissions`: `contents: write`, `pull_requests: write`, `issues: write`, `workflows: write`, `actions: read`, `checks: read`, `statuses: read`, `metadata: read`. **No `administration`.**
+   - `default_permissions`: `contents: write`, `pull_requests: write`, `issues: write`, `workflows: write`, `actions: read`, `checks: read`, `statuses: read`, `metadata: read`. **No `administration`.** (`workflows: write` allows agents to maintain CI workflows and open `countersign update` PRs; [0004](0004-enforcement-layers.md) pairs this with read-only default `GITHUB_TOKEN` permissions and Environment-scoped release secrets so branch workflow edits cannot escalate privileges or read release tokens.)
 4. The human clicks **Create GitHub App**. The callback checks `state` and exchanges `code` via `POST /app-manifests/{code}/conversions`.
 5. Write `pem` straight to `credentials/<name>/private-key.pem` with mode `0600`. The key is never printed or logged. Discard the client and webhook secrets.
 6. Look up `GET /users/<slug>[bot]` to get `bot_user_id`.

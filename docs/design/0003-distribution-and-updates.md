@@ -28,7 +28,8 @@ Out of scope: publishing to PyPI (Gian has not decided to; git installs are enou
   uv tool install git+https://github.com/gfvioli/countersign@v0.2.0   # re-install at a new tag to upgrade
   ```
 - Dependencies:
-  - Core modules (identity, tokens, guard, update) use **only the standard library**.
+  - Core modules (identity, tokens, guard, update) use **only the standard library** (shelling out to host `git`, `ssh-keygen`, `openssl`, and `gh` where noted in [0002](0002-identities-and-credentials.md) and [0005](0005-human-presence-and-overrides.md)).
+  - Because GUI agent harnesses may invoke vendored `python3 tools/countersign/guard.py` with a system `python3` older than 3.11 on non-interactive `PATH` (for example Xcode's `/usr/bin/python3` 3.9 on macOS, which has no `tomllib`), vendored `guard.py` includes a minimal flat-TOML fallback when `sys.version_info < (3, 11)` so the fail-closed guard never bricks a session, and `doctor` checks the `python3` version on `PATH`.
   - The TUI uses **Textual** (MIT), imported lazily, so a broken TUI never blocks `git agent` or `token`.
   - The CLI uses `argparse`.
 - Releases are human-cut tags `vMAJOR.MINOR.PATCH` with a changelog.
@@ -40,8 +41,8 @@ Out of scope: publishing to PyPI (Gian has not decided to; git installs are enou
 | Class | Examples | `adopt` | `update` |
 | --- | --- | --- | --- |
 | **Managed** (countersign owns them entirely) | `tools/countersign/` (guard engine, CI policy check, ADR accept), `.githooks/*`, `.pi/extensions/countersign.ts`, `.github/workflows/countersign.yml`, `adr-accept.yml`, `docs/adr/0000-template.md` | Written | Replaced if unchanged since the last install. If locally modified: **stop and report** (or `--force`, or `countersign eject <path>`) |
-| **Managed block** (countersign owns a delimited region) | `AGENTS.md` (core rules), `CONTRIBUTING.md` (contributor setup), `.gitignore` | Block inserted, creating the file if needed | Only the block is rewritten; the rest of the file belongs to the project |
-| **Managed entries** (structured files without comments) | `.claude/settings.json`, `.agents/hooks.json` | countersign's hook entries merged in | Only entries carrying countersign's marker are replaced; other hooks (e.g. the clean-room wall) are kept |
+| **Managed block** (countersign owns a delimited region) | `AGENTS.md` (core rules), `.github/CODEOWNERS` (default `*` human-maintainers rule for R6/R19), `CONTRIBUTING.md` (contributor setup), `.gitignore` | Block inserted, creating the file if needed | Only the block is rewritten; the rest of the file belongs to the project |
+| **Managed entries** (structured files without comments) | `.claude/settings.json`, `.agents/hooks.json` | countersign's single hook entry merged in | Only the hook entry whose command invokes `tools/countersign/guard.py` (or the `"countersign"` hook group) is replaced—no custom unknown JSON keys are added, keeping strict harness schemas valid; other user hooks are preserved |
 | **Seeded** (created once, then the project's) | `docs/status.md`, `docs/sessions/`, `docs/design/TEMPLATE.md`, `CLAUDE.md`, PR template | Created if missing | Never touched |
 
 Block markers in Markdown:
@@ -60,25 +61,31 @@ Managed content can contain variables from `.countersign.toml`, such as `${proje
 ```toml
 countersign = "0.1.0"                      # version the managed files were installed from
 modules = ["core", "adr", "ci", "harness:claude", "harness:pi", "harness:antigravity"]
+ejected = []                               # managed paths explicitly owned by the project (`countersign eject`)
 
 [project]
 name = "ledge-rs"
 default_branch = "main"
-maintainers = ["gfvioli"]                  # merge authority, ADR approvers, owners of managed paths
+maintainers = ["gfvioli"]                  # merge authority, CODEOWNERS, ADR approvers
 
 [agents]
 accepted_bots = ["gfvioli-piagent[bot]"]   # agent authors the CI policy accepts on PRs (0004)
 
 [guard]
-extra_engines = ["tools/clean-room/wall.py"]   # project engines the harness adapters also call
-extra_protected_paths = []
+extra_engines = ["tools/clean-room/wall.py"]   # project engines dispatched by tools/countersign/guard.py
+extra_protected_paths = []                 # repo-specific paths agents must never read or write (e.g. ".env")
+
+[protect]
+required_checks = []                       # project CI checks required alongside "countersign / policy" (0004)
 ```
 
-`extra_engines` generalizes what ledge-rs does by hand today. Each harness adapter calls the countersign guard **and** every listed engine with the same hook payload. Each engine has to allow the call; if one fails, the call is blocked.
+`extra_engines` generalizes what ledge-rs does by hand today. Rather than templating N separate hooks into `.claude/settings.json`, `.agents/hooks.json`, and `.pi/extensions/countersign.ts` (which would force every project engine to speak three harness protocols), the three harness adapters stay static and call `tools/countersign/guard.py` once. `guard.py` reads `.countersign.toml` and dispatches normalized `{"tool": ..., "input": ...}` JSON to every engine in `[guard] extra_engines` (`check-tool` protocol: exit `0` allow, non-zero block, fail-closed on missing or crashing engines).
+
+Recording `ejected` paths in `.countersign.toml` (rather than only inside generated `.countersign.lock`) makes taking ownership of a managed file an explicit, reviewable policy change that `update` never overwrites.
 
 ### `.countersign.lock` (committed, generated)
 
-It records the installed version and one entry per managed file or block: path, block id, and the SHA-256 of the content countersign wrote. `update` compares the working tree against it to detect drift. CI also checks it, so a PR that hand-edits a managed file fails with "managed file modified".
+It records the installed version and one entry per non-ejected managed file or block: path, block id, and the SHA-256 of the content countersign wrote. `update` compares the working tree against it to detect drift. CI compares the PR against the **base branch's** `.countersign.lock` and `.countersign.toml` ([0004](0004-enforcement-layers.md) R11), so a PR cannot silently hand-edit a managed file and rewrite `.countersign.lock` to match.
 
 ### `countersign adopt` (in a repository)
 
@@ -108,7 +115,7 @@ Prints the installed tool version, the repository's pinned version, drift (modif
 
 ### Migrating the current repositories
 
-- **countersign itself:** it develops the templates in `src/countersign/templates/` and also adopts itself, so its own `AGENTS.md`, hooks and CI come from the same managed content. That is the first adoption test.
+- **countersign itself:** it develops the templates in `src/countersign/templates/` and also adopts itself, so its own `AGENTS.md`, `CODEOWNERS`, hooks and CI come from the same managed content. During development before a new release tag exists, `countersign update --from-source` (valid only inside the `countersign` repository) renders managed files directly from the working tree's `src/countersign/templates/` and `./scripts/check.sh` asserts zero drift between `src/countersign/templates/` and the repository's own adopted files. That makes every template PR its own first adoption test.
 - **ledge-rs:** `countersign adopt --adopt-existing`. Then reconcile the PR 186 files against the managed versions, move the clean-room adapters into `extra_engines`, keep the clean-room sections in the project part of `AGENTS.md`, and open the rework of PR 186 as "adopt countersign vX".
 - `git scaffold` and the zsh `git init` wrapper are retired. The dotfiles wrapper may call `countersign adopt` in `~/code/mine/*`, but that stays personal and outside countersign.
 

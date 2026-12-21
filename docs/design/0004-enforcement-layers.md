@@ -40,9 +40,9 @@ A rule is **covered** when L3 or L4 enforces it. Rules that can only run in L1 o
 | R8 | Squash-only merges | – | – | – | **`pull_request` rule allowed method: squash; repo settings: squash only** |
 | R9 | No force pushes or deletions of the default branch | – | – | – | **`non_fast_forward`, `deletion`** |
 | R10 | Required checks pass on the up-to-date branch | – | – | – | **`required_status_checks` (strict)** |
-| R11 | Managed files are not modified (lock matches) | – | – | **yes** | – |
+| R11 | Managed files are not modified (lock matches base branch, except explicit `update`/`eject`/config renders) | **yes** (blocks agent writes to `.agents/`, `.claude/`, `.pi/`, `.githooks/`, `tools/countersign/`, and `[guard] extra_engines`) | – | **yes** (evaluated from base branch) | – |
 | R12 | ADRs are never marked `Accepted` by hand | yes | – | **yes** (diff check, ignoring `adr-accept` commits) | – |
-| R13 | No releases or publishing by agents | yes | – | – | **tag ruleset: creating `v*` tags restricted to maintainers** (publishing runs from tags) |
+| R13 | No releases or publishing by agents; release secrets isolated from branch workflows | yes | – | – | **tag ruleset: creating `v*` tags restricted to maintainers; publishing secrets stored in tag/reviewer-gated GitHub Environments, never repo-wide Actions secrets** |
 | R14 | Agents never cancel or re-run CI | yes | – | – | App has `actions: read` only |
 | R15 | Agents never read credentials (SSH keys, App keys, token cache, `gh` login, git credentials) | **yes** | – | – | – (local only) |
 | R16 | Agents never use the human's `gh` login | **yes** (below) | – | – | – |
@@ -52,16 +52,17 @@ A rule is **covered** when L3 or L4 enforces it. Rules that can only run in L1 o
 
 ### R1: commit classification in the CI policy check
 
-For each commit in the PR (`GET /repos/{o}/{r}/pulls/{n}/commits`, at most 250 commits, otherwise fail), using the API's `author`/`committer` users and `commit.verification`:
+`policy.py` first checks `pull_request.commits <= 250` on the PR metadata object (`GITHUB_EVENT_PATH` or `GET /repos/{o}/{r}/pulls/{n}`), failing explicitly if exceeded because `GET /repos/{o}/{r}/pulls/{n}/commits` silently truncates at 250 items. It then paginates `GET /repos/{o}/{r}/pulls/{n}/commits?per_page=100` (1–3 calls) and classifies each commit against `[agents] accepted_bots` loaded from the **PR base branch's** `.countersign.toml` (never the PR head, so a PR from an unknown bot cannot authorize itself in the same PR):
 
 | Author | Committer | `verified` | Classification | Result |
 | --- | --- | --- | --- | --- |
 | Bot in `[agents] accepted_bots` | `GitHub` (web-flow) | true | **agent commit** | pass |
+| `github-actions[bot]` | `GitHub` (web-flow) | true | **ADR acceptance commit** (iff every changed path in the commit matches `docs/adr/**`) | pass (fails if any path outside `docs/adr/**` is touched) |
 | A human GitHub user | The same user | true | **human commit** | pass |
 | A human GitHub user | `GitHub` (web-flow) | true | **human web or API edit** | pass |
 | Bot in `accepted_bots` | A human GitHub user | true | **human-rewritten agent commit** (e.g. the human rebased an agent PR) | pass, listed in the summary |
 | A human user | A bot | any | agent rewrote a human's commit | **fail** ("ask the author to re-sign") |
-| Any bot not in `accepted_bots` | any | any | unknown agent | **fail** ("add it to `.countersign.toml` in a separate PR") |
+| Any bot not in `accepted_bots` (other than `github-actions[bot]` on `docs/adr/**`) | any | any | unknown agent | **fail** ("add it to `.countersign.toml` in a separate PR") |
 | any | any | false | unverified | **fail** |
 
 The check writes a job summary: one row per commit (sha, class, author, committer, verification reason). This is the per-PR provenance record, and it stays retrievable after the squash through `refs/pull/<n>/head`.
@@ -76,33 +77,34 @@ Rulesets combine, and the most restrictive rule wins. countersign owns three:
 
 Two of them are on the default branch:
 
-- **`countersign: default branch`**: `pull_request` (with R6 and R8), `required_signatures`, `required_status_checks` (strict; `countersign / policy` plus `[protect] required_checks`), `non_fast_forward`, `deletion`. **No bypass actors.**
-- **`countersign: merge authority`**: `update` ("restrict updates": only actors with bypass permission can push). **Bypass:** the repository-role actors that map to `[project] maintainers` (Admin, Maintain), in `pull_request` mode. Never `Integration` (App) actors.
+- **`countersign: default branch`**: `pull_request` (with R6 and R8), `required_signatures`, `required_status_checks` (strict; `countersign / policy` plus `[protect] required_checks`), `non_fast_forward`, `deletion`. **Bypass (`pull_request` mode only, never direct push):** the human-maintainer role/team actors mapped from `[project] maintainers` (never `Integration` App actors), so a solo maintainer can merge a human-opened PR or a PR where the maintainer pushed last (GitHub forbids self-approval, and ruleset bypasses are scoped per ruleset—a bypass on `countersign: merge authority` alone would not satisfy `countersign: default branch`).
+- **`countersign: merge authority`**: `update` ("restrict updates": only actors with bypass permission can update the ref). **Bypass:** the same human-maintainer role/team actors (`RepositoryRole: Admin` on personal repos; `Admin`/`Maintain` or an explicit maintainers `Team` on organization repos—GitHub repository rulesets do not accept individual user logins). Never `Integration` (App) actors.
 
-The App has `contents: write`, so it could call the merge API. Under "restrict updates" the merge is rejected because the App is not a bypass actor. Human maintainers merge through the UI or API, and are still subject to every rule of the first ruleset.
+The App has `contents: write`, so it could call the merge API. Under "restrict updates" the merge is rejected because the App is not a bypass actor. Human maintainers merge through the UI or API: on normal agent-opened PRs their approval satisfies R6 without using any bypass, and `pull_request` bypass mode never allows direct pushes to `main`.
 
-**Must be verified (black-box) before wave 4 ships:**
-1. A PR merge counts as an update under "restrict updates", for both an App token and a maintainer, in `pull_request` bypass mode. If it does not, the fallback is R7 at L1 only, documented as a trust assumption. R6 and R19 still hold: no merge happens without a human code owner's approval.
-2. Whether an App's review approval counts toward the required approval count. R6 makes the answer irrelevant for code-owner paths, and the test records it for the summary.
-3. Whether an agent whose App is installed only on a **fork** can open the PR into the upstream repository with its installation token ([0001](0001-overview-and-trust-model.md), contribution flows). If it can't, the contributor opens it, and `countersign` prints the exact `gh pr create` command for the human.
-4. Whether the `adr-accept` status commit (pushed with `GITHUB_TOKEN`) dismisses the approval and needs a second approval (see "ADR acceptance under the rulesets"). If it does, document the two-click flow in `AGENTS.md`.
+**Must be verified (black-box, `#20`, before coding `#4` and `#19` in wave 4):**
+1. A PR merge counts as an update under "restrict updates" (blocking an App token while permitting a maintainer, testing whether `countersign: merge authority` requires `bypass_mode: "pull_request"` or `"always"` while `countersign: default branch` enforces `pull_request`-only). If it does not block App merges, the fallback is R7 at L1 only, documented as a trust assumption via a `Proposed` ADR amendment. R6 and R19 still hold: no merge happens without a human code owner's approval.
+2. Whether an App's review approval counts toward `required_approving_review_count`. R6 makes the answer irrelevant for code-owner paths, and the test records it for the summary.
+3. Whether an agent whose App is installed only on a **fork** can open the PR into the upstream repository with its installation token ([0001](0001-overview-and-trust-model.md), contribution flows). If it can't, the contributor opens it, and `git agent-push` prints the exact `gh pr create` command for the human.
+4. ~~Whether the `adr-accept` status commit (pushed with `GITHUB_TOKEN`) dismisses the approval and needs a second approval~~ (**confirmed on PR `#3`:** the status commit dismisses the first approval, and the maintainer clicks approve a second time before squash-merging).
 
 ### R16: the human's `gh` login
 
 `gh` stores the human's token locally, so an agent shell can run `gh pr merge` or `gh api -X PUT …` **as the human**, unless the command is made to use the agent's token. The guard:
-1. Blocks every `gh` invocation that does not run under `countersign exec -- gh …`, or with `GH_TOKEN`/`GITHUB_TOKEN` set inline from `countersign token`.
+1. Blocks every `gh` invocation that does not run under `countersign exec -- gh …`, or with `GH_TOKEN`/`GITHUB_TOKEN` set inline from `countersign token` (during Wave 1, before Wave 2 ships `countersign token` and `identity import` replaces `~/.local/bin/gh-app-token` with a shim, the guard temporarily accepts `GH_TOKEN=$(~/.local/bin/gh-app-token)` as well so agents do not lock themselves out of `gh`).
 2. Always blocks `gh auth token`, `gh auth status --show-token`, `gh auth login|logout|refresh|setup-git`, `gh secret`, `gh variable` and `gh ssh-key`.
-3. Protects `~/.config/gh/` under R15.
+3. Protects `~/.config/gh/` under R15, and protects `.agents/`, `.claude/`, `.pi/`, `.githooks/`, `tools/countersign/`, and `[guard] extra_engines` against agent writes under R11 so an agent cannot overwrite the live guard mid-session to bypass R15/R16.
 
 The human uses their own `gh` freely in their own terminal; the guard only sees agent tool calls.
 
 ### `countersign protect` (human-only, [0005](0005-human-presence-and-overrides.md))
 
-1. **Plan:** read `.countersign.toml` and the current settings and rulesets (`GET /repos/{o}/{r}`, `GET /repos/{o}/{r}/rulesets`), and print a diff of the target state.
-   - Repository settings: `allow_squash_merge: true`; `allow_merge_commit: false`; `allow_rebase_merge: false`; `squash_merge_commit_title: PR_TITLE`; `squash_merge_commit_message: PR_BODY`; `delete_branch_on_merge: true`.
+1. **Plan:** read `.countersign.toml` and the current settings, Actions workflow permissions, CODEOWNERS status, and rulesets (`GET /repos/{o}/{r}`, `GET /repos/{o}/{r}/actions/permissions/workflow`, `GET /repos/{o}/{r}/codeowners/errors`, `GET /repos/{o}/{r}/rulesets`), and print a diff of the target state.
+   - Repository merge settings: `allow_squash_merge: true`; `allow_merge_commit: false`; `allow_rebase_merge: false`; `squash_merge_commit_title: PR_TITLE`; `squash_merge_commit_message: PR_BODY`; `delete_branch_on_merge: true`.
+   - Actions workflow permissions (`PUT /repos/{o}/{r}/actions/permissions/workflow`): `default_workflow_permissions: "read"` and `can_approve_pull_request_reviews: false`, so branch workflow modifications made with `workflows: write` ([0002](0002-identities-and-credentials.md)) never inherit write tokens or PR-approval rights.
    - The three branch rulesets above, plus the tag ruleset (R13).
-   - The CODEOWNERS managed block.
-2. **Apply** only after a presence proof, with the human's own `gh` login. Rulesets are matched by name: created if missing, updated in place if they drift. Rulesets that countersign does not own are left untouched and reported.
+   - Verification that `.github/CODEOWNERS` (managed in git by `adopt`/`update`, [0003](0003-distribution-and-updates.md)) is already committed on the default branch, lists only `[project] maintainers` for `*`, and reports zero syntax/permission errors from `/codeowners/errors`.
+2. **Apply** only after a presence proof, with the human's own `gh` login. Rulesets are matched by name: created if missing, updated in place if they drift. Rulesets that countersign does not own are left untouched and reported. If GitHub returns HTTP `403` because the repository is private on GitHub Free (where rulesets and enforced CODEOWNERS are unavailable), `protect` and `doctor` report that `L1–L3` are active while `L4` requires a public repository or GitHub Pro/Team.
 3. `--plan` alone is not human-only and needs no proof. `doctor` runs it and reports drift.
 
 ### Who can approve: author, last pusher and bypass
@@ -119,17 +121,17 @@ GitHub never counts a PR author's approval of their own PR, and R6 requires the 
 
 countersign keeps the ledge-rs mechanism, which Gian chose (2026-12-21) because it works well there. When an ADR approver approves, `adr-accept.yml` makes a GitHub-signed commit on the PR branch that turns `Proposed` into `Accepted (date, approver; #PR)`. Then the PR is merged. The managed workflow is synced from ledge-rs's newer copy in wave 1.
 
-How it interacts with R6 (to verify in wave 4):
+How it interacts with R1 and R6:
 
-- The status commit is a new push after the approval. With "dismiss stale approvals" and "most recent push approved", **ADR PRs are expected to need a second approval click** after the status commit. The commit's pusher is `github-actions`, so the maintainer is allowed to approve it. Non-ADR PRs are unaffected.
-- The **after-merge** job (a direct commit to `main` when a PR was merged before the approval hook ran) cannot run under "PR required, no bypass". With required approvals, the on-approval job always runs before a merge, so this path should not be needed. If a race occurs, the job fails visibly, and the status is fixed through a normal PR.
-- **`github-actions` is never added as a bypass actor.** Any workflow running with `contents: write` could then push to `main`, including a workflow modified inside a same-repository PR.
+- **Base-branch approvers, no personal defaults:** `adr-accept.yml` reads `[project] maintainers` (or `vars.ADR_APPROVERS` when explicitly configured, with no hardcoded username fallback) and `tools/countersign/accept.py` from the PR **base branch** (`github.event.pull_request.base.sha`) before checking out the PR head's `docs/adr/` files, so a PR cannot escalate who counts as an ADR approver or execute untrusted script changes under `contents: write`.
+- **Two-click approval flow (confirmed on PR `#3`):** the `github-actions[bot]` status commit is a new push after the first approval (classified under R1's narrow ADR-acceptance row). With "dismiss stale approvals" and "most recent push approved", **ADR PRs require a second approval click** after the status commit. Because the pusher is `github-actions`, the maintainer can approve it without needing any bypass. Non-ADR PRs are unaffected.
+- **No `after-merge` direct-push job:** a post-merge direct commit to `main` cannot run under "PR required" without bypassing `main`, and **`github-actions` is never added as a bypass actor** (any workflow with `contents: write` could otherwise push to `main`). The `after-merge` job is therefore retired from the managed `adr-accept.yml` template. Same-repo ADR PRs always run `on-approval` before merge; external fork ADR PRs (where `GITHUB_TOKEN` cannot push to the fork branch) are accepted either by pulling the fork branch into a maintainer branch before merge or via a small follow-up PR.
 
 ### The CI policy workflow
 
-- `.github/workflows/countersign.yml` (managed) runs on `pull_request` with `permissions: contents: read, pull-requests: read`. It runs `python3 tools/countersign/policy.py` (stdlib only): R1, R3, R4, R11, R12 and the guard self-tests.
-- Fork PRs work, because all the inputs are readable with the read-only token.
-- The check never needs secrets. Nothing runs on `pull_request_target`, so fork code never runs with write access.
+- `.github/workflows/countersign.yml` (managed) runs on `pull_request` with `permissions: contents: read, pull-requests: read`.
+- **Tamper-resistant evaluation from base:** the workflow checks out `github.event.pull_request.base.sha` to obtain the trusted `tools/countersign/policy.py`, `.countersign.toml` (`accepted_bots`, `maintainers`, `ejected`), and baseline `.countersign.lock`, and fetches `github.event.pull_request.head.sha` to inspect the PR's commits and tree diff. A PR therefore cannot spoof a green check by editing `policy.py` or rewriting `.countersign.lock` hashes in place. Under R11, managed files and `.countersign.lock` may differ from the base branch only when `.countersign.toml` updates `countersign = "<version>"`, `modules`, `ejected`, or rendered template variables (or inside `countersign` itself when `src/countersign/templates/` is updated in sync), and the job summary calls out any managed-file update explicitly for the human reviewer.
+- Fork PRs work, because all inputs are readable with the read-only token. The check never needs secrets, and nothing runs on `pull_request_target`, so fork code never runs with write access.
 
 ### Harness coverage
 
