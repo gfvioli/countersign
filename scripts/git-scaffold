@@ -1,0 +1,63 @@
+#!/bin/sh
+# Import the evergreen agent workflow skeleton into a new or existing repository
+# WITHOUT tracking repo-skeleton's git history.
+#
+# Symlink into PATH (`ln -sf ~/code/mine/repo-skeleton/scripts/git-scaffold ~/.local/bin/git-scaffold`)
+# to invoke anywhere as:
+#   git scaffold [target-dir] [--force]
+set -eu
+
+SKELETON_REPO="${SKELETON_REPO:-$HOME/code/mine/repo-skeleton}"
+FORCE=0
+TARGET="."
+
+for arg in "$@"; do
+  case "$arg" in
+    -f|--force)
+      FORCE=1
+      ;;
+    -h|--help)
+      cat <<'EOF'
+Usage: git scaffold [target-dir] [--force]
+
+Initializes git (if needed), imports evergreen workflow files from repo-skeleton
+using `git archive` (no shared git history or remotes), and enables `.githooks`.
+
+Options:
+  -f, --force   Overwrite files that already exist in target-dir (default: skip existing)
+EOF
+      exit 0
+      ;;
+    *)
+      TARGET="$arg"
+      ;;
+  esac
+done
+
+if [ ! -d "$SKELETON_REPO/.git" ]; then
+  echo "git-scaffold: skeleton repo not found at $SKELETON_REPO" >&2
+  exit 1
+fi
+
+mkdir -p "$TARGET"
+cd "$TARGET"
+
+if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  git init -b main
+fi
+
+if [ "$FORCE" -eq 1 ]; then
+  git -C "$SKELETON_REPO" archive HEAD | tar -x
+else
+  # Extract without overwriting existing files (`tar --skip-old-files`).
+  git -C "$SKELETON_REPO" archive HEAD | tar -x --skip-old-files
+fi
+
+./scripts/install-hooks.sh
+
+echo ""
+echo "Skeleton imported into $(pwd)."
+echo "Next steps:"
+echo "  1. Fill in '<!-- SKELETON: ... -->' markers in AGENTS.md and docs/status.md"
+echo "     (or ask your agent: 'Read AGENTS.md and tailor all SKELETON markers for this repo')."
+echo "  2. Run ./scripts/check.sh to verify."

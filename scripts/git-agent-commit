@@ -1,0 +1,17 @@
+#!/bin/sh
+# Commit under the GitHub App bot identity WITHOUT using the human's SSH signing key.
+# Clears SSH_AUTH_SOCK so an agent subprocess can never request a signature from ssh-agent.
+set -eu
+
+BOT_NAME="${AGENT_GIT_NAME:-gfvioli-piagent[bot]}"
+BOT_EMAIL="${AGENT_GIT_EMAIL:-370413297+gfvioli-piagent[bot]@users.noreply.github.com}"
+
+SSH_AUTH_SOCK=""
+export SSH_AUTH_SOCK
+
+exec git \
+  -c user.name="$BOT_NAME" \
+  -c user.email="$BOT_EMAIL" \
+  -c commit.gpgsign=false \
+  -c tag.gpgsign=false \
+  commit -s "$@"
