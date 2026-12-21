@@ -1,0 +1,137 @@
+# 0004: Enforcement layers and rule catalog
+
+- **Status:** Draft
+- **Date:** 2026-12-21
+- **Modules:** `tools/countersign/guard.py` (vendored), `tools/countersign/policy.py` (vendored CI check), `.githooks/`, `.github/workflows/countersign.yml`, `countersign.protect`
+
+## Problem & Scope
+
+`AGENTS.md` states the rules. This note decides **where each rule is enforced**, so that the rules bind every contributor and every agent, including agents in harnesses countersign has no adapter for, and agents that ignore instructions ([0001](0001-overview-and-trust-model.md) I5).
+
+Today:
+- the guard and the git hooks only run where they are installed;
+- nothing checks PR provenance on GitHub;
+- the rulesets are incomplete. ledge-rs requires no status checks; countersign has no pull-request rule; both allow merge commits.
+
+## Design & Invariants
+
+### The four layers
+
+| Layer | Runs | Binds | Role |
+| --- | --- | --- | --- |
+| **L1 Guard** | Before every agent tool call (Claude Code, pi, Antigravity adapters) | Agents in supported harnesses | Fast, fail-closed feedback ("use `git agent rebase`"). Not a sandbox |
+| **L2 Git hooks** | `commit-msg`, `pre-push`, wherever `core.hooksPath` is set | Anyone who ran `adopt` or `doctor --fix` | Catch DCO, Conventional Commit and signature mistakes before CI minutes |
+| **L3 CI policy check** (`countersign / policy`) | Every PR, on GitHub | **Everyone** (a required status check) | Provenance and process rules that can be read from the PR |
+| **L4 GitHub settings and rulesets** | Every ref update, on GitHub | **Everyone, including the App** | Who can change the default branch, and how |
+
+A rule is **covered** when L3 or L4 enforces it. Rules that can only run in L1 or L2 are recorded as trust assumptions (see the last section).
+
+### Rule catalog
+
+| # | Rule | L1 | L2 | L3 | L4 |
+| --- | --- | --- | --- | --- | --- |
+| R1 | Every PR commit is `Verified` and attributable (classification below) | – | pre-push | **yes** (classification; also covers fork PRs) | **`required_signatures` on all branches** (pushes to this repository) |
+| R2 | Agents never commit, rebase, cherry-pick, revert, merge, `am` or `pull` raw (they always go through `git agent`) | yes | – | via R1 | – |
+| R3 | Every commit signed off (DCO) | – | commit-msg | **yes** | – |
+| R4 | PR title is a Conventional Commit (it becomes the squash subject) | – | – | **yes** | – |
+| R5 | Changes reach the default branch only through a PR | yes (push to main) | pre-push | – | **`pull_request` rule, no bypass** |
+| R6 | At least 1 approval; stale approvals dismissed; the latest push approved by someone other than its pusher; code owners for `.github/`, `tools/countersign/` and managed files | – | – | – | **`pull_request` rule + CODEOWNERS** |
+| R7 | Only humans merge (agents never do) | yes (`gh pr merge`, merge APIs) | – | – | **"restrict updates" ruleset; bypass = maintainers, never the App** |
+| R8 | Squash-only merges | – | – | – | **`pull_request` rule allowed method: squash; repo settings: squash only** |
+| R9 | No force pushes or deletions of the default branch | – | – | – | **`non_fast_forward`, `deletion`** |
+| R10 | Required checks pass on the up-to-date branch | – | – | – | **`required_status_checks` (strict)** |
+| R11 | Managed files are not modified (lock matches) | – | – | **yes** | – |
+| R12 | ADRs are never marked `Accepted` by hand | yes | – | **yes** (diff check, ignoring `adr-accept` commits) | – |
+| R13 | No releases or publishing by agents | yes | – | – | **tag ruleset: creating `v*` tags restricted to maintainers** (publishing runs from tags) |
+| R14 | Agents never cancel or re-run CI | yes | – | – | App has `actions: read` only |
+| R15 | Agents never read credentials (SSH keys, App keys, token cache, `gh` login, git credentials) | **yes** | – | – | – (local only) |
+| R16 | Agents never use the human's `gh` login | **yes** (below) | – | – | – |
+| R17 | Agents never change repository settings or rulesets | yes (`countersign protect` is human-only) | – | – | App has no `administration` permission |
+| R18 | Agents never bypass hooks (`--no-verify`, unsetting `core.hooksPath`) | yes | – | via R3/R11 | – |
+
+### R1: commit classification in the CI policy check
+
+For each commit in the PR (`GET /repos/{o}/{r}/pulls/{n}/commits`, at most 250 commits, otherwise fail), using the API's `author`/`committer` users and `commit.verification`:
+
+| Author | Committer | `verified` | Classification | Result |
+| --- | --- | --- | --- | --- |
+| Bot in `[agents] accepted_bots` | `GitHub` (web-flow) | true | **agent commit** | pass |
+| A human GitHub user | The same user | true | **human commit** | pass |
+| A human GitHub user | `GitHub` (web-flow) | true | **human web or API edit** | pass |
+| Bot in `accepted_bots` | A human GitHub user | true | **human-rewritten agent commit** (e.g. the human rebased an agent PR) | pass, listed in the summary |
+| A human user | A bot | any | agent rewrote a human's commit | **fail** ("ask the author to re-sign") |
+| Any bot not in `accepted_bots` | any | any | unknown agent | **fail** ("add it to `.countersign.toml` in a separate PR") |
+| any | any | false | unverified | **fail** |
+
+The check writes a job summary: one row per commit (sha, class, author, committer, verification reason). This is the per-PR provenance record, and it stays retrievable after the squash through `refs/pull/<n>/head`.
+
+**External contributors:** their bots must be listed in `accepted_bots` before their agent commits pass. Adding a bot is itself a PR reviewed by a code owner, so a maintainer explicitly vouches for each new agent. Squash-merged PRs keep the full provenance record on the PR. The squash commit itself is created and signed by GitHub at the moment a human merges.
+
+### R7: "only humans merge", enforced by GitHub
+
+Rulesets combine, and the most restrictive rule wins. countersign owns three:
+
+- **`countersign: all branches`** (`~ALL`): `required_signatures`. **No bypass actors.** Pushes to this repository can only add verified commits, so R1 holds on GitHub for same-repository PRs. Fork PRs are covered by L3. This works with `git agent-push`, because it only ever creates commits through the API, which GitHub signs.
+
+Two of them are on the default branch:
+
+- **`countersign: default branch`**: `pull_request` (with R6 and R8), `required_signatures`, `required_status_checks` (strict; `countersign / policy` plus `[protect] required_checks`), `non_fast_forward`, `deletion`. **No bypass actors.**
+- **`countersign: merge authority`**: `update` ("restrict updates": only actors with bypass permission can push). **Bypass:** the repository-role actors that map to `[project] maintainers` (Admin, Maintain), in `pull_request` mode. Never `Integration` (App) actors.
+
+The App has `contents: write`, so it could call the merge API. Under "restrict updates" the merge is rejected because the App is not a bypass actor. Human maintainers merge through the UI or API, and are still subject to every rule of the first ruleset.
+
+**Must be verified (black-box) before wave 4 ships:** that a PR merge counts as an update under "restrict updates", for both an App token and a maintainer, in `pull_request` bypass mode. If it does not, the fallback is R7 at L1 only, documented as a trust assumption. Agents still cannot approve their own PRs.
+
+### R16: the human's `gh` login
+
+`gh` stores the human's token locally, so an agent shell can run `gh pr merge` or `gh api -X PUT …` **as the human**, unless the command is made to use the agent's token. The guard:
+1. Blocks every `gh` invocation that does not run under `countersign exec -- gh …`, or with `GH_TOKEN`/`GITHUB_TOKEN` set inline from `countersign token`.
+2. Always blocks `gh auth token`, `gh auth status --show-token`, `gh auth login|logout|refresh|setup-git`, `gh secret`, `gh variable` and `gh ssh-key`.
+3. Protects `~/.config/gh/` under R15.
+
+The human uses their own `gh` freely in their own terminal; the guard only sees agent tool calls.
+
+### `countersign protect` (human-only, [0005](0005-human-presence-and-overrides.md))
+
+1. **Plan:** read `.countersign.toml` and the current settings and rulesets (`GET /repos/{o}/{r}`, `GET /repos/{o}/{r}/rulesets`), and print a diff of the target state.
+   - Repository settings: `allow_squash_merge: true`; `allow_merge_commit: false`; `allow_rebase_merge: false`; `squash_merge_commit_title: PR_TITLE`; `squash_merge_commit_message: PR_BODY`; `delete_branch_on_merge: true`.
+   - The three branch rulesets above, plus the tag ruleset (R13).
+   - The CODEOWNERS managed block.
+2. **Apply** only after a presence proof, with the human's own `gh` login. Rulesets are matched by name: created if missing, updated in place if they drift. Rulesets that countersign does not own are left untouched and reported.
+3. `--plan` alone is not human-only and needs no proof. `doctor` runs it and reports drift.
+
+### The CI policy workflow
+
+- `.github/workflows/countersign.yml` (managed) runs on `pull_request` with `permissions: contents: read, pull-requests: read`. It runs `python3 tools/countersign/policy.py` (stdlib only): R1, R3, R4, R11, R12 and the guard self-tests.
+- Fork PRs work, because all the inputs are readable with the read-only token.
+- The check never needs secrets. Nothing runs on `pull_request_target`, so fork code never runs with write access.
+
+### Harness coverage
+
+| Harness | L1 adapter | Notes |
+| --- | --- | --- |
+| Claude Code | `.claude/settings.json` hooks | PreToolUse; exit code 2 blocks the call |
+| pi | `.pi/extensions/countersign.ts` | Blocks `tool_call`; fails closed when the engine is missing |
+| Antigravity | `.agents/hooks.json` | JSON decision on stdout |
+| Codex, Cursor, Copilot agent, Aider, others | none | **L2–L4 only.** `doctor` says so. Adapters are added when those harnesses document hook APIs |
+
+### Trust assumptions (enforced locally only, or not at all)
+
+- A human **who knowingly gives an agent their key passphrase or `gh` login** defeats attribution, and nothing on GitHub can detect it.
+- The guard is a guardrail, not a sandbox. Deliberately obfuscated commands (a Python subprocess, `'git' commit`) can get past L1. They still hit L3/L4 on GitHub: an unverified or misattributed commit fails R1, and merges are blocked by R7.
+- Future hardening, not in v0.1: run agents as a **separate OS user** that has no access to the human's home directory. That would make R15 and R16 hold even against deliberate evasion.
+
+## Alternatives considered
+
+- **Local enforcement only (current state).** Rejected: it binds nobody who doesn't install it.
+- **A GitHub App webhook service that checks PRs.** Rejected for v0.1: it needs hosting, which costs money and is out of policy. A CI workflow plus rulesets gets the same coverage at no hosting cost.
+- **Relying on the all-branches signature ruleset alone, without the L3 classification.** Rejected: signatures prove *verified*, not *who*. A commit from an agent identity that isn't accepted, or an agent rewriting a human's commit, is still signed. Fork PRs are not covered by the upstream ruleset either.
+
+## References / Sources
+
+| Source | Accessed | What it informed |
+| --- | --- | --- |
+| [Available rules for rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets) | 2026-12-21 | Restrict updates (only bypass actors); the `pull_request` rule options (dismiss stale, most recent push, code owners, allowed merge method) |
+| [About rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets) | 2026-12-21 | Layering: the most restrictive rule wins (the two-ruleset design for R7) |
+| [About commit signature verification](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification) | 2026-12-21 | Web-flow signatures and bot signatures (R1 classification) |
+| Black-box: `gfvioli/countersign` rulesets and settings, `guarapiche-labs/ledge-rs` ruleset | 2026-12-21 | Current gaps: no PR rule on countersign, empty required checks on ledge-rs, merge commits allowed (PR 1 landed as a merge commit) |
