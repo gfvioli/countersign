@@ -19,8 +19,21 @@
 # GitHub signs the bot's commits on push (`git agent-push`).
 set -eu
 
-BOT_NAME="${AGENT_GIT_NAME:-gfvioli-piagent[bot]}"
-BOT_EMAIL="${AGENT_GIT_EMAIL:-370413297+gfvioli-piagent[bot]@users.noreply.github.com}"
+# Bot identity, by precedence: $AGENT_GIT_NAME/$AGENT_GIT_EMAIL > agent.<owner>.name/email (owner of
+# the `origin` remote, lowercase; one GitHub App per account/org) > agent.name/email > built-in default.
+owner="$(git remote get-url origin 2>/dev/null \
+  | sed -nE 's#^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/]+)/.*#\2#p' \
+  | tr '[:upper:]' '[:lower:]')"
+cfg() { git config --get "$1" 2>/dev/null || true; }
+name_cfg=""; email_cfg=""
+if [ -n "$owner" ]; then
+  name_cfg="$(cfg "agent.$owner.name")"
+  email_cfg="$(cfg "agent.$owner.email")"
+fi
+[ -n "$name_cfg" ] || name_cfg="$(cfg agent.name)"
+[ -n "$email_cfg" ] || email_cfg="$(cfg agent.email)"
+BOT_NAME="${AGENT_GIT_NAME:-${name_cfg:-gfvioli-piagent[bot]}}"
+BOT_EMAIL="${AGENT_GIT_EMAIL:-${email_cfg:-370413297+gfvioli-piagent[bot]@users.noreply.github.com}}"
 
 usage() {
   echo "usage: git agent <commit|rebase|cherry-pick|revert|merge|pull|am> [args...]" >&2

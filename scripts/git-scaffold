@@ -1,13 +1,13 @@
 #!/bin/sh
 # Import the evergreen agent workflow skeleton into a new or existing repository
-# WITHOUT tracking repo-skeleton's git history.
+# WITHOUT tracking countersign's git history.
 #
-# Symlink into PATH (`ln -sf ~/code/mine/repo-skeleton/scripts/git-scaffold ~/.local/bin/git-scaffold`)
+# Symlink into PATH (`ln -sf ~/code/mine/countersign/scripts/git-scaffold ~/.local/bin/git-scaffold`)
 # to invoke anywhere as:
 #   git scaffold [target-dir] [--force]
 set -eu
 
-SKELETON_REPO="${SKELETON_REPO:-$HOME/code/mine/repo-skeleton}"
+SKELETON_REPO="${SKELETON_REPO:-$HOME/code/mine/countersign}"
 FORCE=0
 TARGET="."
 
@@ -20,7 +20,7 @@ for arg in "$@"; do
       cat <<'EOF'
 Usage: git scaffold [target-dir] [--force]
 
-Initializes git (if needed), imports evergreen workflow files from repo-skeleton
+Initializes git (if needed), imports evergreen workflow files from countersign
 using `git archive` (no shared git history or remotes), and enables `.githooks`.
 
 Options:

@@ -1,4 +1,4 @@
-# repo-skeleton
+# countersign
 
 Evergreen AI-agent workflow skeleton (`AGENTS.md`, `CLAUDE.md`, 3-tier docs/ADR/session templates, local `.githooks`, GitHub ADR auto-acceptance, and multi-harness fail-closed guardrails for **Antigravity**, **Claude Code**, and **pi**).
 
@@ -13,11 +13,11 @@ Evergreen AI-agent workflow skeleton (`AGENTS.md`, `CLAUDE.md`, 3-tier docs/ADR/
 Global Git subcommands symlinked into `~/.local/bin`:
 
 ```sh
-ln -sf ~/code/mine/repo-skeleton/scripts/git-scaffold      ~/.local/bin/git-scaffold
-ln -sf ~/code/mine/repo-skeleton/scripts/git-agent         ~/.local/bin/git-agent
-ln -sf ~/code/mine/repo-skeleton/scripts/git-agent-commit  ~/.local/bin/git-agent-commit
-ln -sf ~/code/mine/repo-skeleton/scripts/git-agent-push    ~/.local/bin/git-agent-push
-ln -sf ~/code/mine/repo-skeleton/scripts/git-setup-signing ~/.local/bin/git-setup-signing
+ln -sf ~/code/mine/countersign/scripts/git-scaffold      ~/.local/bin/git-scaffold
+ln -sf ~/code/mine/countersign/scripts/git-agent         ~/.local/bin/git-agent
+ln -sf ~/code/mine/countersign/scripts/git-agent-commit  ~/.local/bin/git-agent-commit
+ln -sf ~/code/mine/countersign/scripts/git-agent-push    ~/.local/bin/git-agent-push
+ln -sf ~/code/mine/countersign/scripts/git-setup-signing ~/.local/bin/git-setup-signing
 ```
 
 - `git scaffold [--force]` — imports/updates workflow files in any new or existing repo and enables `.githooks`.
@@ -29,12 +29,12 @@ ln -sf ~/code/mine/repo-skeleton/scripts/git-setup-signing ~/.local/bin/git-setu
 
 1. **`git archive` (pure file export, zero commit history, zero remotes):**
    ```sh
-   git -C ~/code/mine/repo-skeleton archive HEAD | tar -x --skip-old-files
+   git -C ~/code/mine/countersign archive HEAD | tar -x --skip-old-files
    ./scripts/install-hooks.sh
    ```
 2. **`git merge --squash --allow-unrelated-histories` (useful when syncing upstream skeleton improvements into an already-customized repo with 3-way merge conflict resolution, still without keeping skeleton history):**
    ```sh
-   git fetch ~/code/mine/repo-skeleton main
+   git fetch ~/code/mine/countersign main
    git merge --squash --allow-unrelated-histories FETCH_HEAD
    ```
 
@@ -46,8 +46,8 @@ Git's native `init.templateDir` only copies files into `.git/` (not the working 
 git() {
   command git "$@"
   local rc=$?
-  if (( rc == 0 )) && [[ "${1:-}" == "init" && "$PWD/" == "$HOME/code/mine/"* && "$PWD" != "$HOME/code/mine/repo-skeleton" ]]; then
-    command git -C "$HOME/code/mine/repo-skeleton" archive HEAD | tar -x --skip-old-files
+  if (( rc == 0 )) && [[ "${1:-}" == "init" && "$PWD/" == "$HOME/code/mine/"* && "$PWD" != "$HOME/code/mine/countersign" ]]; then
+    command git -C "$HOME/code/mine/countersign" archive HEAD | tar -x --skip-old-files
     [[ -x ./scripts/install-hooks.sh ]] && ./scripts/install-hooks.sh
   fi
   return $rc

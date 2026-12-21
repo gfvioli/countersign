@@ -96,8 +96,8 @@ class GitAgentPushTests(unittest.TestCase):
             ("guarapiche-labs", "ledge-rs"),
         )
         self.assertEqual(
-            gap.parse_github_owner_repo("git@github.com:gfvioli/repo-skeleton.git"),
-            ("gfvioli", "repo-skeleton"),
+            gap.parse_github_owner_repo("git@github.com:gfvioli/countersign.git"),
+            ("gfvioli", "countersign"),
         )
 
     def test_builds_exact_merkle_tree_with_exec_modes_and_deletions_and_rejects_human_commits(self) -> None:
