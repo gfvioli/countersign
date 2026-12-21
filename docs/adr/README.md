@@ -18,3 +18,8 @@ Write new ADRs as `- **Status:** Proposed`, with a matching `Proposed` row in th
 
 | # | Decision | Status |
 | --- | --- | --- |
+| [0001](0001-agent-github-app-identities.md) | Every agent acts under its own GitHub App identity; every commit is verified | Proposed |
+| [0002](0002-squash-merges-and-human-merge-authority.md) | PRs carry many verified commits; the default branch takes squash merges by humans only | Proposed |
+| [0003](0003-distribution-and-managed-files.md) | countersign ships as a `uv tool`; repositories carry managed files pinned to a version and updated by PR | Proposed |
+| [0004](0004-layered-enforcement.md) | GitHub-side checks are authoritative; local guard and hooks are fail-closed early feedback | Proposed |
+| [0005](0005-human-presence-proofs.md) | Human-only actions require a presence proof from the human's signing key; guard overrides are signed, scoped and expiring | Proposed |
