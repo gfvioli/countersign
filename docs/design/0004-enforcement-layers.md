@@ -35,7 +35,7 @@ A rule is **covered** when L3 or L4 enforces it. Rules that can only run in L1 o
 | R3 | Every commit signed off (DCO) | – | commit-msg | **yes** | – |
 | R4 | PR title is a Conventional Commit (it becomes the squash subject) | – | – | **yes** | – |
 | R5 | Changes reach the default branch only through a PR | yes (push to main) | pre-push | – | **`pull_request` rule, no bypass** |
-| R6 | At least 1 approval; stale approvals dismissed; the latest push approved by someone other than its pusher; code owners for `.github/`, `tools/countersign/` and managed files | – | – | – | **`pull_request` rule + CODEOWNERS** |
+| R6 | At least 1 approval; stale approvals dismissed; the latest push approved by someone other than its pusher; **code-owner approval on all paths** (`*`), with CODEOWNERS listing only the human `maintainers` | – | – | – | **`pull_request` rule + CODEOWNERS** |
 | R7 | Only humans merge (agents never do) | yes (`gh pr merge`, merge APIs) | – | – | **"restrict updates" ruleset; bypass = maintainers, never the App** |
 | R8 | Squash-only merges | – | – | – | **`pull_request` rule allowed method: squash; repo settings: squash only** |
 | R9 | No force pushes or deletions of the default branch | – | – | – | **`non_fast_forward`, `deletion`** |
@@ -48,6 +48,7 @@ A rule is **covered** when L3 or L4 enforces it. Rules that can only run in L1 o
 | R16 | Agents never use the human's `gh` login | **yes** (below) | – | – | – |
 | R17 | Agents never change repository settings or rulesets | yes (`countersign protect` is human-only) | – | – | App has no `administration` permission |
 | R18 | Agents never bypass hooks (`--no-verify`, unsetting `core.hooksPath`) | yes | – | via R3/R11 | – |
+| R19 | **Agents never approve PRs** (they open them; humans approve) | yes (`gh pr review --approve`; review APIs with `event: APPROVE`) | – | – | **R6: code-owner approval required, and CODEOWNERS lists only humans**, so no bot approval can satisfy it |
 
 ### R1: commit classification in the CI policy check
 
@@ -80,7 +81,10 @@ Two of them are on the default branch:
 
 The App has `contents: write`, so it could call the merge API. Under "restrict updates" the merge is rejected because the App is not a bypass actor. Human maintainers merge through the UI or API, and are still subject to every rule of the first ruleset.
 
-**Must be verified (black-box) before wave 4 ships:** that a PR merge counts as an update under "restrict updates", for both an App token and a maintainer, in `pull_request` bypass mode. If it does not, the fallback is R7 at L1 only, documented as a trust assumption. Agents still cannot approve their own PRs.
+**Must be verified (black-box) before wave 4 ships:**
+1. A PR merge counts as an update under "restrict updates", for both an App token and a maintainer, in `pull_request` bypass mode. If it does not, the fallback is R7 at L1 only, documented as a trust assumption. R6 and R19 still hold: no merge happens without a human code owner's approval.
+2. Whether an App's review approval counts toward the required approval count. R6 makes the answer irrelevant for code-owner paths, and the test records it for the summary.
+3. Whether an agent whose App is installed only on a **fork** can open the PR into the upstream repository with its installation token ([0001](0001-overview-and-trust-model.md), contribution flows). If it can't, the contributor opens it, and `countersign` prints the exact `gh pr create` command for the human.
 
 ### R16: the human's `gh` login
 

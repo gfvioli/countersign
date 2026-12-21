@@ -28,14 +28,14 @@ Out of scope for v0.1: forges other than GitHub, GitHub Enterprise Server, Windo
 | --- | --- | --- | --- |
 | **Human contributor** | A GitHub account and a passphrase-protected SSH signing key | Sign their own commits; push their own branches; open PRs | Merge without the required approvals |
 | **Maintainer** (a human with write or admin access) | Same as contributor | Approve and merge PRs; run human-only commands (`protect`, `override`, `identity grant`) | — |
-| **Agent** (any AI harness acting on a contributor's behalf) | Its own GitHub App, one per owner account (installation tokens) | Commit as its bot; push feature branches; open PRs, issues and comments | Sign or author as a human; push to the default branch; merge; publish; change settings; read credentials |
+| **Agent** (any AI harness acting on a contributor's behalf) | Its own GitHub App, one per owner account (installation tokens) | Commit as its bot; push feature branches; open PRs, issues and comments wherever its App is installed | Sign or author as a human; **approve PRs**; push to the default branch; merge; publish; change settings; read credentials |
 | **GitHub** | Its web-flow signing key | Sign commits made through its API and web UI; enforce rulesets | — |
 
 ### Invariants
 
 1. **Attribution.** Every commit that reaches a PR branch on GitHub is `Verified` (I1). It is either signed by a human's registered key, or created by an agent's GitHub App through the API and signed by GitHub for that App. A commit is never both, and never neither. See [ADR 0001](../adr/0001-agent-github-app-identities.md).
 2. **Agents never hold human credentials** (I2). That covers the SSH signing key, the `gh` login and personal access tokens. Agent processes run with `SSH_AUTH_SOCK` cleared and signing programs disabled, and the guard blocks reads of credential paths.
-3. **Only humans change the default branch** (I3). Merges are squash-only and require approval, and GitHub enforces this. A misbehaving agent cannot get around it. See [ADR 0002](../adr/0002-squash-merges-and-human-merge-authority.md).
+3. **Agents propose; only humans approve and change the default branch** (I3). Agents open PRs as their bot. Merges are squash-only and require a human code owner's approval, and GitHub enforces this. A misbehaving agent cannot get around it. See [ADR 0002](../adr/0002-squash-merges-and-human-merge-authority.md).
 4. **No personal defaults** (I4). No code path falls back to a specific person's name, email, App, path or approver. Missing configuration is an error that names the setup command to run.
 5. **The authoritative checks run on GitHub** (I5). Rulesets and the CI policy check bind everyone, whatever their machine or harness. Local layers (guard, git hooks) give early, fail-closed feedback but are not relied on. See [ADR 0004](../adr/0004-layered-enforcement.md).
 6. **Human-only actions need proof of presence that an agent cannot give** (I6). That proof is a fresh signature from the human's passphrase-protected key, typed at a real terminal. A `[y/N]` prompt is never enough. See [ADR 0005](../adr/0005-human-presence-proofs.md).
@@ -58,16 +58,25 @@ The **tool** is installed once per machine and holds everything personal (identi
 
 ### Contribution flows
 
-- **Maintainer's own agent, same account or organization:**
+What decides the flow is **where the agent's App is installed**, not who the person is. Agents never approve or merge, in any flow.
+
+- **App installed on the repository: the agent opens the PR itself.** This covers two cases:
+  - The maintainer's own App on their own account: Gian's `gfvioli-personal-piagent` on `gfvioli/*`.
+  - An App **owned by the organization**: `gfvioli-piagent` on `guarapiche-labs/ledge-rs`. An organization can own one App per member's agent, so teammates' agents work the same way, each under its own identity.
+
+  The steps:
   1. The agent commits locally with `git agent commit`, as its bot, unsigned.
   2. `git agent-push` recreates the commits through the API, and GitHub signs them as the App.
   3. The agent opens the PR with its App token.
-  4. A human approves and squash-merges.
-- **External contributor:** their App is private, and a private App can only be installed on the account that owns it. So their agent cannot push to the upstream repository.
-  1. Their agent pushes to their **fork**, where their App is installed.
-  2. The human contributor opens the PR from the fork, using their own login.
-  3. Upstream CI checks that every PR commit is verified and attributed (0004).
-  4. A maintainer approves and squash-merges.
+  4. A human code owner approves and squash-merges.
+- **App owned by an outside account: work from a fork.** A private App can only be installed on the account that owns it. An outside contributor's App can therefore never be installed on the upstream repository.
+
+  Example: **Alice contributes to countersign.** Her agent's App is `alice-agent`, owned by her account `alice`.
+  1. Alice forks `gfvioli/countersign` to `alice/countersign` and installs `alice-agent` there.
+  2. Her agent commits with `git agent commit` and runs `git agent-push` against `alice/countersign`. The commits are `Verified` as `alice-agent[bot]`.
+  3. The PR from `alice:<branch>` into `gfvioli/countersign` is opened by the agent if its fork-installation token is allowed to. Otherwise Alice opens it with her own login (**to verify, wave 4**).
+  4. On the first PR, upstream CI fails R1 with "unknown agent `alice-agent[bot]`". Alice (or a maintainer) opens a small PR adding `alice-agent[bot]` to `[agents] accepted_bots`. A maintainer reviews and merges it, explicitly vouching for her agent.
+  5. CI now classifies every commit as Alice's agent's or Alice's. Gian approves and squash-merges.
 
 ### Failure modes
 

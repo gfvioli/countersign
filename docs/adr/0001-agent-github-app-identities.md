@@ -17,6 +17,7 @@ Gian decided (issue #2) that **every contributor must use a GitHub App for their
 4. **Agents never hold or use human credentials:** signing key, ssh-agent, `gh` login, personal access tokens.
 5. **Identities come from configuration only.** No code path falls back to a specific person's name, email, App, path or approver. Each repository resolves to exactly one agent identity through explicit **scopes** (`owner/*` or `owner/repo`). Zero or several matches are errors.
 6. Installation tokens are **scoped to the single target repository** they are minted for.
+7. **Agents propose; humans approve.** Wherever its App is installed (the contributor's own account, or an App owned by the organization), an agent opens PRs, issues and comments as its bot. Agents never approve or merge PRs ([ADR 0002](0002-squash-merges-and-human-merge-authority.md)).
 
 ## Alternatives considered
 
@@ -33,6 +34,13 @@ Gian decided (issue #2) that **every contributor must use a GitHub App for their
   - Each identity has a small blast radius: one App, repository-scoped short-lived tokens, and no admin rights.
 - **Trade-offs / obligations:**
   - Every contributor creates and installs at least one App. `countersign identity add agent` must make that a guided, few-click flow.
-  - A private App installs only on its owner's account, so **external contributors' agents work from forks**, and their humans open the PRs.
+  - A private App installs only on its owner's account. Agents of **contributors whose App is owned by an outside account** therefore work from forks.
+
+    Example: Alice contributes to countersign with `alice-agent`, owned by her account `alice`.
+    - Her agent pushes `Verified` commits to `alice/countersign`.
+    - The PR into `gfvioli/countersign` is opened by the agent if its fork-installation token allows it. Otherwise Alice opens it (to verify).
+    - `alice-agent[bot]` is accepted upstream once a maintainer merges its addition to `accepted_bots`.
+
+    Organization members are not in this case: the organization can own one App per member's agent.
   - Repositories must list the bots they accept ([ADR 0004](0004-layered-enforcement.md)).
   - All code must treat missing configuration as an error, never as a default.

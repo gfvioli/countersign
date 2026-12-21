@@ -16,7 +16,7 @@ Gian decided (issue #2) that PRs may contain multiple commits, and that merges i
    - the squash subject is the PR title, which must be a Conventional Commit;
    - the squash body is the PR description;
    - merge commits and rebase merges are disabled in settings, and the ruleset's allowed merge method is `squash`.
-3. **Only humans merge.** At least one approval is required, stale approvals are dismissed, and the latest push must be approved by someone other than its pusher. Code owners must approve `.github/` and the countersign-managed paths. A "restrict updates" ruleset lets only maintainers update the default branch, so an App token cannot merge even with `contents: write`. This is subject to black-box verification ([design 0004](../design/0004-enforcement-layers.md), R7).
+3. **Agents open PRs; only humans approve and merge.** At least one approval is required, stale approvals are dismissed, and the latest push must be approved by someone other than its pusher. **A code owner must approve every path**, and CODEOWNERS lists only human maintainers, so a bot's approval can never satisfy the rule. A "restrict updates" ruleset lets only maintainers update the default branch, so an App token cannot merge even with `contents: write`. This is subject to black-box verification ([design 0004](../design/0004-enforcement-layers.md), R7).
 4. These settings are applied and kept in sync by **`countersign protect`**, a human-only command, from `.countersign.toml`.
 
 ## Alternatives considered
