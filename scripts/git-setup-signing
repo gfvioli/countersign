@@ -1,0 +1,66 @@
+#!/bin/sh
+# Interactive human-only SSH commit-signing setup.
+# Run personally in your terminal (`git setup-signing`) so your passphrase never touches an AI agent.
+set -eu
+
+KEY="$HOME/.ssh/id_ed25519_signing"
+ALLOWED="$HOME/.ssh/allowed_signers"
+LOCAL_GITCFG="$HOME/.gitconfig.local"
+EMAIL="$(git config --global user.email || echo '96206151+gfvioli@users.noreply.github.com')"
+
+mkdir -p "$HOME/.ssh"
+chmod 700 "$HOME/.ssh"
+
+if [ ! -f "$KEY" ]; then
+  echo "==> Generating human-only SSH signing key at $KEY"
+  echo "    IMPORTANT: Enter a strong non-empty passphrase so agents can NEVER sign commits as you."
+  ssh-keygen -t ed25519 -a 100 -C "Gian Violi (human-only signing key)" -f "$KEY"
+fi
+
+# Verify the key is actually encrypted with a non-empty passphrase.
+if ssh-keygen -y -P "" -f "$KEY" >/dev/null 2>&1; then
+  echo "" >&2
+  echo "ERROR: $KEY has an EMPTY passphrase!" >&2
+  echo "An unencrypted key on disk lets subprocesses/agents sign commits on your behalf." >&2
+  echo "Set a passphrase now with: ssh-keygen -p -f $KEY" >&2
+  exit 1
+fi
+
+PUB="$(cat "${KEY}.pub")"
+
+# Update ~/.ssh/allowed_signers so local `git log --show-signature` only trusts your human key for $EMAIL.
+if [ -f "$ALLOWED" ]; then
+  grep -vF "$EMAIL " "$ALLOWED" > "${ALLOWED}.tmp" || true
+  mv "${ALLOWED}.tmp" "$ALLOWED"
+fi
+printf '%s %s\n' "$EMAIL" "$PUB" >> "$ALLOWED"
+chmod 600 "$ALLOWED"
+
+# Activate signing in ~/.gitconfig.local (included by ~/.config/git/config).
+cat > "$LOCAL_GITCFG" <<EOF
+# Human-only SSH commit & tag signing (managed by git-setup-signing).
+# Agents commit via \`git agent-commit\`, which sets commit.gpgsign=false and clears SSH_AUTH_SOCK.
+[user]
+	signingkey = ${KEY}.pub
+[commit]
+	gpgsign = true
+[tag]
+	gpgsign = true
+EOF
+
+echo ""
+echo "==> Local SSH commit signing enabled in $LOCAL_GITCFG"
+echo "    Key:             ${KEY}.pub (passphrase-protected)"
+echo "    Allowed signers: $ALLOWED ($EMAIL)"
+echo ""
+echo "==> Next steps on GitHub:"
+echo "  1. Upload this public key as a GitHub **Signing Key**:"
+echo "       gh auth refresh -h github.com -s admin:ssh_signing_key && \\"
+echo "       gh ssh-key add ${KEY}.pub --type signing --title \"gfvioli-human-signing-$(hostname -s)\""
+echo "     (or paste into https://github.com/settings/ssh/new with Key type = 'Signing Key'):"
+echo "       $PUB"
+echo "  2. Revoke the old passwordless 'ledge-rs agent signing key' on https://github.com/settings/keys"
+echo "     and remove its repo-local override in ledge-rs:"
+echo "       git -C ~/code/mine/ledge-rs config --local --unset user.signingkey"
+echo "  3. Tip: Do NOT add $KEY to ssh-agent without confirmation; if you ever use ssh-agent,"
+echo "     load it with \`ssh-add -c $KEY\` so every signature requires explicit confirmation."

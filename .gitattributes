@@ -1,0 +1,10 @@
+# Exclude skeleton-only meta files and global PATH subcommands when importing via `git archive`.
+/README.md export-ignore
+/scripts/git-scaffold export-ignore
+/scripts/git-agent export-ignore
+/scripts/git-agent-commit export-ignore
+/scripts/git-agent-push export-ignore
+/scripts/git-setup-signing export-ignore
+/.gitattributes export-ignore
+/tools/guardrails/test_agent_git.py export-ignore
+/tools/guardrails/test_agent_push.py export-ignore

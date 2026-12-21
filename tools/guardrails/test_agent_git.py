@@ -1,0 +1,202 @@
+"""End-to-end tests for `git agent` against real git, in a repo configured to sign like a human's.
+
+The repo enables commit/tag signing with an SSH "signing program" that records every invocation,
+so a test fails if any agent operation even *attempts* to sign with the human's key.
+"""
+
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+_SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
+BOT_EMAIL = "370413297+gfvioli-piagent[bot]@users.noreply.github.com"
+HUMAN_EMAIL = "human@example.com"
+
+
+@unittest.skipUnless(shutil.which("git"), "git not installed")
+class GitAgentTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.repo = self.tmp / "repo"
+        self.repo.mkdir()
+        self.sign_log = self.tmp / "sign-attempts.log"
+        signer = self.tmp / "fake-ssh-keygen"
+        signer.write_text(f'#!/bin/sh\necho "$@" >> "{self.sign_log}"\nexit 1\n')
+        signer.chmod(0o755)
+        home = self.tmp / "home"
+        home.mkdir()
+        self.env = {
+            "PATH": f"{_SCRIPTS}{os.pathsep}{os.environ['PATH']}",
+            "HOME": str(home),
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "SSH_AUTH_SOCK": "/nonexistent/agent.sock",
+            "GIT_AUTHOR_NAME": "Env Override",  # must not leak into agent commits
+        }
+        self.git("init", "-q", "-b", "main")
+        for key, val in (
+            ("user.name", "Human"),
+            ("user.email", HUMAN_EMAIL),
+            ("user.signingkey", str(self.tmp / "human_key.pub")),
+            ("gpg.format", "ssh"),
+            ("gpg.ssh.program", str(signer)),
+            ("commit.gpgsign", "true"),
+            ("tag.gpgsign", "true"),
+            ("pull.rebase", "true"),
+        ):
+            self.git("config", key, val)
+
+    def git(self, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            ["git", *args], cwd=self.repo, env=self.env, check=check, capture_output=True, text=True
+        )
+
+    def human_commit(self, name: str) -> None:
+        """A pre-existing human commit; signing is skipped here only to build fixtures."""
+        (self.repo / name).write_text(name)
+        self.git("add", name)
+        self.git("-c", "commit.gpgsign=false", "commit", "-q", "-s", "-m", f"feat: {name}")
+
+    def agent(self, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+        return self.git("agent", *args, check=check)
+
+    def agent_commit(self, name: str) -> None:
+        (self.repo / name).write_text(name)
+        self.git("add", name)
+        self.agent("commit", "-q", "-m", f"feat: {name}")
+
+    def fmt(self, rev: str, f: str) -> str:
+        return self.git("log", "-n", "1", f"--format={f}", rev).stdout.strip()
+
+    def assert_bot_unsigned(self, rev: str, *, author_bot: bool = True) -> None:
+        self.assertEqual(self.fmt(rev, "%ce"), BOT_EMAIL, rev)
+        if author_bot:
+            self.assertEqual(self.fmt(rev, "%ae"), BOT_EMAIL, rev)
+        raw = self.git("cat-file", "commit", rev).stdout
+        self.assertNotIn("\ngpgsig ", raw.partition("\n\n")[0], rev)
+
+    def assert_no_sign_attempts(self) -> None:
+        attempts = self.sign_log.read_text() if self.sign_log.exists() else ""
+        self.assertEqual(attempts, "", "an agent operation tried to sign with the human key")
+
+    def test_commit_is_bot_unsigned_and_signed_off(self) -> None:
+        self.human_commit("a")
+        self.agent_commit("b")
+        self.assert_bot_unsigned("HEAD")
+        self.assertNotEqual(self.fmt("HEAD", "%an"), "Env Override")
+        self.assertIn(f"Signed-off-by: gfvioli-piagent[bot] <{BOT_EMAIL}>", self.fmt("HEAD", "%B"))
+        self.assertEqual(self.git("agent-commit", "--allow-empty", "-q", "-m", "chore: x").returncode, 0)
+        self.assert_bot_unsigned("HEAD")
+        self.assert_no_sign_attempts()
+
+    def test_rebase_rewrites_committer_to_bot_without_signing(self) -> None:
+        self.human_commit("base")
+        self.git("checkout", "-q", "-b", "feat")
+        self.agent_commit("f1")
+        self.agent_commit("f2")
+        self.git("checkout", "-q", "main")
+        self.human_commit("main2")
+        self.git("checkout", "-q", "feat")
+        self.agent("rebase", "-q", "main")
+        self.assertEqual(self.fmt("HEAD~2", "%s"), "feat: main2")
+        self.assert_bot_unsigned("HEAD")
+        self.assert_bot_unsigned("HEAD~1")
+        self.assert_no_sign_attempts()
+
+    def test_rebase_conflict_continue_and_abort(self) -> None:
+        self.human_commit("base")
+        self.git("checkout", "-q", "-b", "feat")
+        (self.repo / "base").write_text("feature side")
+        self.git("add", "base")
+        self.agent("commit", "-q", "-m", "fix: feature side")
+        self.git("checkout", "-q", "main")
+        (self.repo / "base").write_text("main side")
+        self.git("add", "base")
+        self.git("-c", "commit.gpgsign=false", "commit", "-q", "-s", "-m", "fix: main side")
+        self.git("checkout", "-q", "feat")
+
+        self.assertNotEqual(self.agent("rebase", "main", check=False).returncode, 0)
+        self.agent("rebase", "--abort")
+        self.assertEqual(self.fmt("HEAD", "%s"), "fix: feature side")
+
+        self.assertNotEqual(self.agent("rebase", "main", check=False).returncode, 0)
+        (self.repo / "base").write_text("resolved")
+        self.git("add", "base")
+        self.git("-c", "core.editor=true", "agent", "rebase", "--continue")
+        self.assert_bot_unsigned("HEAD")
+        self.assertEqual(self.fmt("HEAD~1", "%s"), "fix: main side")
+        self.assert_no_sign_attempts()
+
+    def test_cherry_pick_and_revert(self) -> None:
+        self.human_commit("base")
+        self.git("checkout", "-q", "-b", "other")
+        self.agent_commit("picked")
+        picked = self.fmt("HEAD", "%H")
+        self.git("checkout", "-q", "main")
+        self.agent("cherry-pick", picked)
+        self.assert_bot_unsigned("HEAD")
+        self.agent("revert", "--no-edit", "HEAD")
+        self.assert_bot_unsigned("HEAD")
+        self.assertIn("Signed-off-by: gfvioli-piagent[bot]", self.fmt("HEAD", "%B"))
+        self.assertFalse((self.repo / "picked").exists())
+        self.assert_no_sign_attempts()
+
+    def test_cherry_pick_of_human_commit_keeps_human_author_but_bot_committer(self) -> None:
+        self.human_commit("base")
+        self.git("checkout", "-q", "-b", "other")
+        self.human_commit("human-work")
+        sha = self.fmt("HEAD", "%H")
+        self.git("checkout", "-q", "main")
+        self.agent("cherry-pick", sha)
+        self.assertEqual(self.fmt("HEAD", "%ae"), HUMAN_EMAIL)
+        self.assert_bot_unsigned("HEAD", author_bot=False)
+        self.assert_no_sign_attempts()
+
+    def test_merge_and_pull_rebase(self) -> None:
+        self.human_commit("base")
+        self.git("checkout", "-q", "-b", "side")
+        self.agent_commit("s1")
+        self.git("checkout", "-q", "main")
+        self.agent_commit("m1")
+        self.agent("merge", "--no-ff", "--no-edit", "side")
+        self.assert_bot_unsigned("HEAD")
+
+        upstream = self.tmp / "upstream.git"
+        self.git("clone", "-q", "--bare", str(self.repo), str(upstream))
+        self.git("remote", "add", "origin", str(upstream))
+        self.git("fetch", "-q", "origin")
+        self.git("branch", "-q", "--set-upstream-to=origin/main", "main")
+        self.agent_commit("local")
+        # Advance upstream behind our back so `pull` (pull.rebase=true) must rebase.
+        other = self.tmp / "other"
+        self.git("clone", "-q", str(upstream), str(other))
+        subprocess.run(
+            ["git", "agent", "commit", "-q", "--allow-empty", "-m", "chore: upstream"],
+            cwd=other, env=self.env, check=True, capture_output=True,
+        )
+        subprocess.run(["git", "push", "-q", "origin", "main"], cwd=other, env=self.env, check=True)
+        self.agent("pull", "-q")
+        self.assertEqual(self.fmt("HEAD~1", "%s"), "chore: upstream")
+        self.assert_bot_unsigned("HEAD")
+        self.assert_no_sign_attempts()
+
+    def test_explicit_gpg_sign_flag_fails_instead_of_using_human_key(self) -> None:
+        self.human_commit("base")
+        (self.repo / "x").write_text("x")
+        self.git("add", "x")
+        res = self.agent("commit", "-S", "-m", "feat: x", check=False)
+        self.assertNotEqual(res.returncode, 0)
+        self.assert_no_sign_attempts()
+
+    def test_rejects_non_commit_subcommands(self) -> None:
+        for sub in ("push", "tag", "config"):
+            res = self.agent(sub, check=False)
+            self.assertEqual(res.returncode, 2, sub)
+        self.assertEqual(self.agent(check=False).returncode, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

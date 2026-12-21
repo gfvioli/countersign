@@ -1,0 +1,4 @@
+#!/bin/sh
+# Commit as the GitHub App bot without the human's signing key. Alias for `git agent commit`
+# (see scripts/git-agent for the identity and signing isolation it applies).
+exec git agent commit "$@"
