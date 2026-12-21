@@ -1,0 +1,137 @@
+# 0003: Distribution, adoption and updates
+
+- **Status:** Draft
+- **Date:** 2026-12-21
+- **Modules:** `pyproject.toml`, `countersign.repo` (`adopt`, `update`, `status`), `src/countersign/templates/`
+
+## Problem & Scope
+
+countersign has two halves:
+- **Per machine:** a tool every contributor installs, which holds identities and runs the CLI and TUI.
+- **Per repository:** a set of files every adopting repository carries (guard engine, hooks, harness adapters, CI policy, ADR automation, the rules block in `AGENTS.md`).
+
+When countersign changes, adopting repositories must receive the change as a normal, reviewable, squash-merged PR. Repository-specific rules, such as ledge-rs's clean-room wall, must survive. Today, `git scaffold` copies files once with `git archive` and there is no update path.
+
+Out of scope: publishing to PyPI (Gian has not decided to; git installs are enough), and automatic scheduled update PRs (possible later).
+
+## Design & Invariants
+
+### The tool
+
+- A Python package (`requires-python >= 3.11`, for `tomllib`) in a `src/` layout. Commands:
+  - `countersign`: CLI and TUI;
+  - `git-agent`, plus the `git-agent-commit` alias;
+  - `git-agent-push`.
+- Install and upgrade:
+  ```sh
+  uv tool install git+https://github.com/gfvioli/countersign@v0.1.0
+  uv tool install git+https://github.com/gfvioli/countersign@v0.2.0   # re-install at a new tag to upgrade
+  ```
+- Dependencies:
+  - Core modules (identity, tokens, guard, update) use **only the standard library**.
+  - The TUI uses **Textual** (MIT), imported lazily, so a broken TUI never blocks `git agent` or `token`.
+  - The CLI uses `argparse`.
+- Releases are human-cut tags `vMAJOR.MINOR.PATCH` with a changelog.
+  - A change to managed files that breaks a repository's custom setup is a **major** bump.
+  - New rules and fixes are minor or patch bumps.
+
+### Repository files, by ownership
+
+| Class | Examples | `adopt` | `update` |
+| --- | --- | --- | --- |
+| **Managed** (countersign owns them entirely) | `tools/countersign/` (guard engine, CI policy check, ADR accept), `.githooks/*`, `.pi/extensions/countersign.ts`, `.github/workflows/countersign.yml`, `adr-accept.yml`, `docs/adr/0000-template.md` | Written | Replaced if unchanged since the last install. If locally modified: **stop and report** (or `--force`, or `countersign eject <path>`) |
+| **Managed block** (countersign owns a delimited region) | `AGENTS.md` (core rules), `CONTRIBUTING.md` (contributor setup), `.gitignore` | Block inserted, creating the file if needed | Only the block is rewritten; the rest of the file belongs to the project |
+| **Managed entries** (structured files without comments) | `.claude/settings.json`, `.agents/hooks.json` | countersign's hook entries merged in | Only entries carrying countersign's marker are replaced; other hooks (e.g. the clean-room wall) are kept |
+| **Seeded** (created once, then the project's) | `docs/status.md`, `docs/sessions/`, `docs/design/TEMPLATE.md`, `CLAUDE.md`, PR template | Created if missing | Never touched |
+
+Block markers in Markdown:
+```markdown
+<!-- countersign:begin core-rules (managed: edit .countersign.toml or upstream, not here) -->
+…
+<!-- countersign:end core-rules -->
+```
+
+Managed content can contain variables from `.countersign.toml`, such as `${project_name}` or `${maintainers}`. These are rendered with `string.Template`: no logic, no loops.
+
+**Why "managed means managed", without 3-way merges:** a managed file that was edited locally is drift. Either the change belongs upstream (open a countersign PR), or it belongs in configuration (`.countersign.toml`), or the project takes ownership (`eject`). Refusing to update a modified managed file removes the need for older template versions or a merge engine, and keeps every repository on a well-defined version.
+
+### `.countersign.toml` (committed)
+
+```toml
+countersign = "0.1.0"                      # version the managed files were installed from
+modules = ["core", "adr", "ci", "harness:claude", "harness:pi", "harness:antigravity"]
+
+[project]
+name = "ledge-rs"
+default_branch = "main"
+maintainers = ["gfvioli"]                  # merge authority, ADR approvers, owners of managed paths
+
+[agents]
+accepted_bots = ["gfvioli-piagent[bot]"]   # agent authors the CI policy accepts on PRs (0004)
+
+[guard]
+extra_engines = ["tools/clean-room/wall.py"]   # project engines the harness adapters also call
+extra_protected_paths = []
+```
+
+`extra_engines` generalizes what ledge-rs does by hand today. Each harness adapter calls the countersign guard **and** every listed engine with the same hook payload. Each engine has to allow the call; if one fails, the call is blocked.
+
+### `.countersign.lock` (committed, generated)
+
+It records the installed version and one entry per managed file or block: path, block id, and the SHA-256 of the content countersign wrote. `update` compares the working tree against it to detect drift. CI also checks it, so a PR that hand-edits a managed file fails with "managed file modified".
+
+### `countersign adopt` (in a repository)
+
+1. Prompts (or the TUI asks) for: project name, maintainers (default: the human identity's login), modules and accepted bots (default: the bot of the agent identity whose scope matches this repository).
+2. If files already exist and differ from what countersign would write, they are listed as conflicts, and nothing is written until each one is resolved:
+   - `--adopt-existing`: keep the file as it is and record it as ejected;
+   - `--overwrite`;
+   - or edit the file first.
+3. Writes the files, `.countersign.toml` and `.countersign.lock`. Activates the hooks (`core.hooksPath`) and prints the next steps: `countersign protect` (human) and `countersign doctor`.
+
+### `countersign update` (in a repository)
+
+1. Requires a clean working tree. Creates the branch `countersign/update-<version>` from the up-to-date default branch.
+2. The target is **the installed tool's version**. To move to another version, install that tool version; this keeps template content and code in sync.
+3. Runs the migrations between the old and new versions in order (`src/countersign/migrations/`: renames, removals, config schema bumps).
+4. For each managed file, block or entry:
+   - unchanged since the lock: replace it;
+   - modified: report it, and do not replace it (unless `--force`).
+   - A file no longer shipped is deleted if unmodified.
+5. Writes the new lock and version. Commits with `git agent commit` when an agent runs it, or a normal signed commit when a human does. Then prints `git agent-push` and the PR command, or with `--open-pr` does both.
+
+This is the "pull the skeleton's changes into my app" flow: `uv tool install …@vX`, then `countersign update --open-pr`, review, squash-merge.
+
+### `countersign status`
+
+Prints the installed tool version, the repository's pinned version, drift (modified managed files and blocks), missing modules, and hook activation. `doctor` includes it.
+
+### Migrating the current repositories
+
+- **countersign itself:** it develops the templates in `src/countersign/templates/` and also adopts itself, so its own `AGENTS.md`, hooks and CI come from the same managed content. That is the first adoption test.
+- **ledge-rs:** `countersign adopt --adopt-existing`. Then reconcile the PR 186 files against the managed versions, move the clean-room adapters into `extra_engines`, keep the clean-room sections in the project part of `AGENTS.md`, and open the rework of PR 186 as "adopt countersign vX".
+- `git scaffold` and the zsh `git init` wrapper are retired. The dotfiles wrapper may call `countersign adopt` in `~/code/mine/*`, but that stays personal and outside countersign.
+
+### Failure modes
+
+| Failure | Behavior |
+| --- | --- |
+| Tool older than the repository's pinned version | `update` refuses ("install countersign ≥ X"); `doctor` warns |
+| Interrupted `update` | All writes happen in the working tree on a dedicated branch; `git checkout -- . && git clean` (or deleting the branch) restores the previous state |
+| Block markers deleted or duplicated by hand | `update` stops with the line numbers; it never guesses |
+| JSON settings file not parseable | Stop; never overwrite user content |
+
+## Alternatives considered
+
+- **Merge the skeleton's git history** (`git pull` from the countersign remote, or `git subtree`). Rejected: squash-only merges (ADR 0002) drop the merge parent, so every following pull conflicts again. It also mixes countersign's history into every project.
+- **Copier- or Cruft-style 3-way template updates.** Rejected for v0.1: they need the old template version at update time plus a merge engine, and they normalize local edits to shared rules instead of pushing them upstream or into config. They can be revisited if `eject` turns out to be too coarse.
+- **Git submodule with the managed files.** Rejected: hooks, harness and CI paths are fixed at the repository root, submodules are easy to leave uninitialized, and the version pin would be invisible in review.
+- **Install everything through the tool (nothing vendored).** Rejected: CI and harness adapters would need the tool at exactly the pinned version. Vendored, stdlib-only managed files run with plain `python3`.
+
+## References / Sources
+
+| Source | Accessed | What it informed |
+| --- | --- | --- |
+| [uv: Using tools](https://docs.astral.sh/uv/guides/tools/) | 2026-12-21 | `uv tool install` from git sources (`@ref` pins a tag or commit); re-install to change the pinned version |
+| [Textual](https://textual.textualize.io/) | 2026-12-21 | TUI framework (MIT); suspending the app to hand the terminal to `ssh-keygen` (0005) |
+| Gian's decisions (issue #2) | 2026-12-21 | Squash-only `main`; updates arrive as PRs; `uv tool` installable |
