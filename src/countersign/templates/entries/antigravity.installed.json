@@ -1,0 +1,14 @@
+{
+  "PreToolUse": [
+    {
+      "matcher": "*",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "PATH=\"$PATH:$HOME/.local/bin\"; countersign guard antigravity-hook || echo '{\"decision\":\"deny\",\"reason\":\"countersign guard could not run; ask the human to install it: uv tool install git+@@{countersign_url} (failing closed)\"}'",
+          "timeout": 10
+        }
+      ]
+    }
+  ]
+}

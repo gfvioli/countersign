@@ -1,0 +1,2 @@
+# Every path needs a human maintainer's review; bots never count (design 0004 R6/R19).
+* @@{codeowners}

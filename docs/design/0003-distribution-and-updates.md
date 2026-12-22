@@ -52,7 +52,15 @@ Block markers in Markdown:
 <!-- countersign:end core-rules -->
 ```
 
-Managed content can contain variables from `.countersign.toml`, such as `${project_name}` or `${maintainers}`. These are rendered with `string.Template`: no logic, no loops.
+Managed content can contain variables from `.countersign.toml`: `@@{project_name}`, `@@{default_branch}`, `@@{maintainers_csv}`, `@@{codeowners}`, `@@{countersign_url}` and `@@{countersign_version}`. These are rendered with `string.Template` using the `@@` delimiter, because `$` is everywhere in the shell and GitHub Actions content the templates hold. There is no logic and no loops, and an unknown variable is an error.
+
+**Templates in the package** (`src/countersign/templates/`, manifest in `countersign.templating.MANIFEST`):
+- `managed/<path>`: whole files. Harness adapters that differ by guard engine have one variant per engine (`countersign.vendored.ts`, `countersign.installed.ts`).
+- `blocks/<file>/<id>`: block bodies. `seeds/<file>` is the whole file written when it doesn't exist yet, with `@@{block:<id>}` where the block goes. `AGENTS.md` sections 1–6 are the `core-rules` block; the introduction and sections 7–8 are the project's.
+- `entries/<harness>.<engine>.json`: the one hook entry countersign owns in `.claude/settings.json` (an item of `hooks.PreToolUse`, recognized by its command calling the guard) or `.agents/hooks.json` (the `countersign` group).
+- `seeds/<path>`: seeded files.
+- The vendored guard and the ADR script are the package's own modules (`countersign/guard.py`, `countersign/accept.py`), copied verbatim to `tools/countersign/`, so they are never duplicated in `templates/`.
+- Modules: `core`, `adr`, `harness:claude`, `harness:pi`, `harness:antigravity` (the CI policy module arrives with #19).
 
 **Why "managed means managed", without 3-way merges:** a managed file that was edited locally is drift. Either the change belongs upstream (open a countersign PR), or it belongs in configuration (`.countersign.toml`), or the project takes ownership (`eject`). Refusing to update a modified managed file removes the need for older template versions or a merge engine, and keeps every repository on a well-defined version.
 
@@ -89,7 +97,7 @@ Recording `ejected` paths in `.countersign.toml` (rather than only inside genera
 
 ### `.countersign.lock` (committed, generated)
 
-It records the installed version and one entry per non-ejected managed file or block: path, block id, and the SHA-256 of the content countersign wrote. `update` compares the working tree against it to detect drift. CI compares the PR against the **base branch's** `.countersign.lock` and `.countersign.toml` ([0004](0004-enforcement-layers.md) R11), so a PR cannot silently hand-edit a managed file and rewrite `.countersign.lock` to match.
+It records the installed version and one entry per non-ejected managed file, block or hook entry: path, kind, block id, and the SHA-256 of the content countersign owns (the whole file, the block body, or the hook entry as canonical JSON). The format is JSON (`lock_version = 1`), sorted, so that it diffs cleanly. `update` compares the working tree against it to detect drift. CI compares the PR against the **base branch's** `.countersign.lock` and `.countersign.toml` ([0004](0004-enforcement-layers.md) R11), so a PR cannot silently hand-edit a managed file and rewrite `.countersign.lock` to match.
 
 ### `countersign adopt` (in a repository)
 

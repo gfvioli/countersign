@@ -63,6 +63,8 @@ if [ -f pyproject.toml ]; then
     [ -x "$pkg_bin/$cmd" ] || { echo "packaged command missing: $cmd" >&2; exit 1; }
   done
   "$pkg_bin/countersign" --version
+  # Every template must ship in the wheel (dot-directories included).
+  "$pkg_python" -c 'from countersign.templating import selftest; print("templates render:", selftest())'
   # Installed guard (how this repository's adapters run it): the in-repo guard is source and stays
   # editable, while adapters stay protected (design 0004, "R11: which guard is live").
   guard_exit() {
