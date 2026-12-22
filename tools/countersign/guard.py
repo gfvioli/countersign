@@ -90,8 +90,7 @@ _COMMIT_CREATING_WHY = (
 )
 _GH_AS_HUMAN_WHY = (
     "`gh` would act with the human's stored login. Run it with the agent's token: "
-    "`countersign exec -- gh ...` or `GH_TOKEN=$(countersign token) gh ...` "
-    "(until wave 2: `GH_TOKEN=$(~/.local/bin/gh-app-token) gh ...`) (design 0004 R16)."
+    "`countersign exec -- gh ...` or `GH_TOKEN=$(countersign token) gh ...` (design 0004 R16)."
 )
 _HUMAN_ONLY_WHY = (
     "This countersign command is human-only: it needs a proof of presence at the human's own "
@@ -217,16 +216,14 @@ SHELL_RULES: tuple[ShellRule, ...] = (
 
 # `gh` with the agent's token is rewritten to a marker before the rules run, so the R16 catch-all
 # only sees `gh` invocations that would fall back to the human's stored login.
-_AGENT_TOKEN_SOURCE = (
-    r"\$\(\s*(?:countersign\s+token(?:\s+--repo\s+[\w.-]+/[\w.-]+)?"
-    r"|(?:~|\$HOME|\$\{HOME\}|/(?:home|Users)/[^/\s)]+)/\.local/bin/gh-app-token)\s*\)"
-)
+_AGENT_TOKEN_SOURCE = r"\$\(\s*countersign\s+token(?:\s+--repo\s+[\w.-]+/[\w.-]+)?\s*\)"
 _AGENT_TOKEN_ASSIGN_RE = re.compile(
     rf"\b(?:GH_TOKEN|GITHUB_TOKEN)=(?:\"{_AGENT_TOKEN_SOURCE}\"|{_AGENT_TOKEN_SOURCE})(?=\s)"
 )
 _AGENT_GH_RE = re.compile(r"\b(?:GH_TOKEN|GITHUB_TOKEN)=__AGENT_TOKEN__\s+((?:[A-Za-z_]\w*=\S+\s+)*)gh(?=\s|$)")
 _EXEC_GH_RE = re.compile(r"\bcountersign\s+exec\s+(?:--repo\s+[\w.-]+/[\w.-]+\s+)?--\s+gh(?=\s|$)")
-# The legacy helper may only appear in the inline form (it prints a raw token otherwise).
+# The retired pre-countersign token helper (`identity import` turned it into a shim): agents use
+# `countersign exec` or `countersign token` instead, never the helper itself.
 _APP_TOKEN_ANY_RE = re.compile(r"\bgh-app-token\b")
 
 
@@ -661,13 +658,13 @@ def _check_shell(cmd: str, ctx: Context) -> list[Violation]:
         if "no-secret-key-access" not in seen:
             hits.append(Violation("no-secret-key-access", _SECRET_WHY, m_sec.group(0)))
             seen.add("no-secret-key-access")
-    elif _APP_TOKEN_ANY_RE.search(cmd) and _APP_TOKEN_ANY_RE.search(_AGENT_TOKEN_ASSIGN_RE.sub("", cmd)):
+    elif _APP_TOKEN_ANY_RE.search(cmd):
         if "no-secret-key-access" not in seen:
             hits.append(
                 Violation(
                     "no-secret-key-access",
-                    "Only invoke gh-app-token inline as `GH_TOKEN=$(~/.local/bin/gh-app-token) <cmd> ...`; "
-                    "never print or inspect raw tokens.",
+                    "The legacy token helper is retired: use `countersign exec -- <cmd>` or "
+                    "`GH_TOKEN=$(countersign token) <cmd>`; never print or inspect raw tokens.",
                     "gh-app-token",
                 )
             )

@@ -75,7 +75,7 @@ Separate **architectural design** from **code execution** using a mandatory desi
 
 1. **Strict identity separation: agents commit as their GitHub App's bot (`<app-slug>[bot]`), NEVER as the human.**
    - Human maintainers sign their own commits personally with a passphrase-protected SSH signing key (`commit.gpgsign = true`). **Agents must never sign commits on the human's behalf or author commits under the human's personal name/email.**
-   - Locally, agents run **every commit-creating git command through `git agent <subcommand>`**: `commit`, `rebase`, `cherry-pick`, `revert`, `merge`, `am` and `pull`. It runs them as the agent's bot (the one identity in `~/.config/countersign/config.toml` whose scope covers the push remote's repository; legacy `agent.<owner>.*` git config only until `countersign identity import`; it refuses to run without one) with signing disabled, signing programs replaced by `false` (so a stray `-S` fails instead of using the human's key) and `SSH_AUTH_SOCK` cleared. It adds DCO `-s` to `commit`, `revert` and `cherry-pick`. The raw forms are blocked by harness guardrails, except `git pull --ff-only` and `git merge --ff-only`, which create no commits. Feature branches stay linear: `git agent merge` needs `--ff-only` and `git agent pull` needs `--rebase`. `git agent-commit` is an alias for `git agent commit`.
+   - Locally, agents run **every commit-creating git command through `git agent <subcommand>`**: `commit`, `rebase`, `cherry-pick`, `revert`, `merge`, `am` and `pull`. It runs them as the agent's bot (the one identity in `~/.config/countersign/config.toml` whose scope covers the push remote's repository; it refuses to run without one) with signing disabled, signing programs replaced by `false` (so a stray `-S` fails instead of using the human's key) and `SSH_AUTH_SOCK` cleared. It adds DCO `-s` to `commit`, `revert` and `cherry-pick`. The raw forms are blocked by harness guardrails, except `git pull --ff-only` and `git merge --ff-only`, which create no commits. Feature branches stay linear: `git agent merge` needs `--ff-only` and `git agent pull` needs `--rebase`. `git agent-commit` is an alias for `git agent commit`.
      ```sh
      git agent commit -m "feat(core): <summary>"
      git agent rebase origin/main            # also --continue / --abort / --skip
@@ -85,12 +85,12 @@ Separate **architectural design** from **code execution** using a mandatory desi
    - Rebase and cherry-pick keep the original author. If an agent rewrites one of the human's commits, it becomes unsigned, and `git agent-push` refuses to publish it as the bot. Ask the human to re-sign it instead.
    - Follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat(scope): ...`, `fix(scope): ...`, `docs: ...`, `ci: ...`, `refactor: ...`, `test: ...`).
 2. **Push & sign as the GitHub App (`git agent-push`) and open PRs via the bot token:**
-   - Agents push feature branches exclusively via **`git agent-push`** (or `git agent-push --force-with-lease` after rebasing; raw `git push` is blocked by harness guardrails). `git agent-push` uses `~/.local/bin/gh-app-token` and GitHub's Git Database API to cryptographically sign every commit on GitHub **as the agent's App bot (`Verified`)**—satisfying `required_signatures` across all merge strategies with zero human prompts:
+   - Agents push feature branches exclusively via **`git agent-push`** (or `git agent-push --force-with-lease` after rebasing; raw `git push` is blocked by harness guardrails). `git agent-push` uses the agent's installation token (`countersign token`) and GitHub's Git Database API to cryptographically sign every commit on GitHub **as the agent's App bot (`Verified`)**—satisfying `required_signatures` across all merge strategies with zero human prompts:
      ```sh
      git agent-push
-     GH_TOKEN=$(~/.local/bin/gh-app-token) gh pr create --title "<type>(<scope>): <summary>" --body-file /tmp/pr.md
+     countersign exec -- gh pr create --title "<type>(<scope>): <summary>" --body-file /tmp/pr.md
      ```
-   - **Every `gh` call uses the bot token** (`GH_TOKEN=$(...) gh ...`, or `countersign exec -- gh ...` from wave 2). The guard blocks plain `gh`, which would act with the human's stored login.
+   - **Every `gh` call uses the bot token:** `countersign exec -- gh ...` (or `GH_TOKEN=$(countersign token) gh ...`). The guard blocks plain `gh`, which would act with the human's stored login, and the retired `gh-app-token` helper.
    *(Note: the bot token cannot re-run failed GitHub Actions workflows or read billing/security admin settings; ask the human to re-run flaky CI jobs or run those queries.)*
 3. **PR description standards (`.github/pull_request_template.md`):**
    - Write in the **third person**.

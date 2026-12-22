@@ -22,15 +22,13 @@ allowed only as `--ff-only` (or `--abort`/`--quit`), and `pull` only with `--reb
 
 Identity (design 0002): the countersign identity resolver picks the one agent whose scope covers
 the repository of Git's effective push remote; the bot's git name and email are derived from its
-GitHub App. Until `countersign identity import` migrates a machine (#14), and only while no
-countersign config exists, the legacy `agent.<owner>.name/email` git settings are used, with a
-warning. There is never a built-in default.
+GitHub App. There is never a fallback: without a countersign config (`countersign identity add
+agent`, or `countersign identity import` for a pre-countersign setup), `git agent` refuses to run.
 """
 
 from __future__ import annotations
 
 import os
-import subprocess
 import sys
 from dataclasses import dataclass
 
@@ -45,12 +43,6 @@ IDENTITY_ENV = ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GI
 USAGE = "usage: git agent <commit|rebase|cherry-pick|revert|merge|pull|am> [args...]"
 EXIT_ERROR, EXIT_USAGE, EXIT_POLICY = 1, 2, 3
 
-LEGACY_WARNING = (
-    "git agent: using the legacy agent.<owner>.* git config identity; a human migrates it with "
-    "`countersign identity import`."
-)
-
-
 class IdentityError(Exception):
     def __init__(self, message: str, code: int) -> None:
         super().__init__(message)
@@ -61,42 +53,19 @@ class IdentityError(Exception):
 class BotIdentity:
     name: str
     email: str
-    target: cs_identity.Target | None
-    agent: cs_config.Agent | None  # None for the legacy git-config identity
-
-    @property
-    def legacy(self) -> bool:
-        return self.agent is None
-
-
-def _git_config(key: str) -> str:
-    res = subprocess.run(["git", "config", "--get", key], capture_output=True, text=True, check=False)
-    return res.stdout.strip() if res.returncode == 0 else ""
-
-
-def _legacy_identity(target: cs_identity.Target | None) -> BotIdentity:
-    owner = target.owner.lower() if target else ""
-    name = _git_config(f"agent.{owner}.name") if owner else ""
-    email = _git_config(f"agent.{owner}.email") if owner else ""
-    if not name or not email:
-        where = f" for {target}" if target else ""
-        raise IdentityError(
-            f"no agent identity is configured{where}. A human sets one up with "
-            "`countersign identity add agent` (or `countersign identity import` for a legacy setup).",
-            EXIT_POLICY,
-        )
-    return BotIdentity(name, email, target, None)
+    target: cs_identity.Target
+    agent: cs_config.Agent
 
 
 def resolve_bot(remote: str | None = None, cwd: str | None = None) -> BotIdentity:
     """The bot identity for the repository of `remote` (default: Git's effective push remote)."""
     paths = cs_config.default_paths()
     if not paths.config_file.exists():
-        try:
-            target = cs_identity.current_target(remote=remote, cwd=cwd)
-        except cs_identity.TargetError:
-            target = None
-        return _legacy_identity(target)
+        raise IdentityError(
+            "no agent identity is configured on this machine. A human sets one up with "
+            "`countersign identity add agent` (or `countersign identity import` for a pre-countersign setup).",
+            EXIT_POLICY,
+        )
     try:
         cfg = cs_config.load_config(paths)
         target = cs_identity.current_target(remote=remote, cwd=cwd)
@@ -161,8 +130,6 @@ def run(argv: list[str]) -> int:
     except IdentityError as exc:
         print(f"git agent: {exc}", file=sys.stderr)
         return exc.code
-    if bot.legacy:
-        print(LEGACY_WARNING, file=sys.stderr)
     # Identity comes only from the -c settings, never from inherited environment overrides.
     env = {k: v for k, v in os.environ.items() if k not in IDENTITY_ENV}
     env["SSH_AUTH_SOCK"] = ""

@@ -247,22 +247,18 @@ class GitAgentTests(unittest.TestCase):
         self.assertEqual(res.returncode, 1)
         self.assertIn("unsupported config version", res.stderr)
 
-    def test_legacy_git_config_identity_only_without_a_countersign_config(self) -> None:
+    def test_no_countersign_config_means_no_identity_even_with_legacy_git_settings(self) -> None:
         self.config.unlink()
         self.git("remote", "set-url", "origin", "git@github.com:Acme/widgets.git")
         self.git("config", "agent.acme.name", "example-agent[bot]")
         self.git("config", "agent.acme.email", BOT_EMAIL)
         (self.repo / "g").write_text("g")
         self.git("add", "g")
-        res = self.agent("commit", "-q", "-m", "feat: g")
-        self.assertIn("legacy", res.stderr)
-        self.assert_bot_unsigned("HEAD")
-        self.git("config", "--unset", "agent.acme.name")
-        (self.repo / "h").write_text("h")
-        self.git("add", "h")
-        res = self.agent("commit", "-m", "feat: h", check=False)
+        res = self.agent("commit", "-m", "feat: g", check=False)
         self.assertEqual(res.returncode, 3)
-        self.assertIn("identity add agent", res.stderr)
+        self.assertIn("identity import", res.stderr)
+        self.assertNotEqual(self.git("rev-parse", "--verify", "HEAD", check=False).returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

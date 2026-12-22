@@ -25,16 +25,14 @@ from __future__ import annotations
 import argparse
 import base64
 import json
-import os
 import re
 import subprocess
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from pathlib import Path
 
-from countersign.git_agent import LEGACY_WARNING, BotIdentity, IdentityError, resolve_bot
+from countersign.git_agent import BotIdentity, IdentityError, resolve_bot
 from countersign.identity import push_remote
 
 PROTECTED_BRANCHES = {"main", "master"}
@@ -136,29 +134,17 @@ def diff_tree_entries(parent_sha: str, child_sha: str) -> list[tuple[str, str, s
     return out
 
 
-def get_app_token(bot: BotIdentity | None = None) -> str:
-    """The resolved agent's installation token for the pushed repository. Only while no countersign
-    config exists (before `countersign identity import`, #14) does the legacy path apply:
-    GH_TOKEN/GITHUB_TOKEN, then the legacy token helper."""
-    if bot is not None and bot.agent is not None and bot.target is not None:
-        from countersign import config as cs_config
-        from countersign import github as cs_github
+def get_app_token(bot: BotIdentity) -> str:
+    """The resolved agent's installation token for the pushed repository. Tokens from the
+    environment are ignored: they could belong to another App."""
+    from countersign import config as cs_config
+    from countersign import github as cs_github
 
-        try:
-            token = cs_github.get_token(cs_config.default_paths(), bot.agent, bot.target)
-        except cs_github.GitHubError as exc:
-            raise AgentPushError(str(exc)) from None
-        return token.value
-    env_tok = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
-    if env_tok:
-        return env_tok.strip()
-    helper = Path.home() / ".local" / "bin" / "gh-app-token"
-    if not helper.is_file():
-        raise AgentPushError(f"GitHub App token helper not found at {helper}")
-    res = subprocess.run([str(helper)], check=False, capture_output=True, text=True)
-    if res.returncode != 0 or not res.stdout.strip():
-        raise AgentPushError("gh-app-token failed to mint an installation token")
-    return res.stdout.strip()
+    try:
+        token = cs_github.get_token(cs_config.default_paths(), bot.agent, bot.target)
+    except cs_github.GitHubError as exc:
+        raise AgentPushError(str(exc)) from None
+    return token.value
 
 
 class GitHubGitClient:
@@ -394,8 +380,6 @@ def run(argv: list[str]) -> int:
         bot = resolve_bot(remote=a.remote)
     except IdentityError as exc:
         raise AgentPushError(str(exc)) from None
-    if bot.legacy:
-        print(LEGACY_WARNING.replace("git agent:", "git-agent-push:"), file=sys.stderr)
     remote_url = git("remote", "get-url", a.remote)
     assert isinstance(remote_url, str)
     owner, repo = parse_github_owner_repo(remote_url)
@@ -416,7 +400,7 @@ def run(argv: list[str]) -> int:
                 f"expected {expected_tracking[:8]}. Fetch and rebase first."
             )
 
-    anchor_sha, unsigned = plan_unsigned_chain(base_ref, head_sha, None if bot.legacy else bot.email)
+    anchor_sha, unsigned = plan_unsigned_chain(base_ref, head_sha, bot.email)
 
     if not unsigned:
         if remote_branch_oid == head_sha:

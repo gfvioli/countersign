@@ -298,13 +298,6 @@ class TokenSourceTests(unittest.TestCase):
             with self.assertRaises(gap.AgentPushError):
                 gap.get_app_token(bot)
 
-    def test_legacy_identity_keeps_the_environment_token(self) -> None:
-        from unittest import mock
-
-        from countersign.git_agent import BotIdentity
-
-        with mock.patch.dict(os.environ, {"GH_TOKEN": "ghs_from_env"}):
-            self.assertEqual(gap.get_app_token(BotIdentity("x[bot]", "1+x[bot]@e", None, None)), "ghs_from_env")
 
 
 if __name__ == "__main__":
