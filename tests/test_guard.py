@@ -333,6 +333,26 @@ class GuardTampering(GuardTestCase):
                     'git agent commit -m "fix(guard): update .claude/settings.json"'):
             self.assertAllowed(cmd)
 
+    def test_writer_and_path_must_be_in_the_same_simple_command(self) -> None:
+        # Real false positives (#49): a write verb elsewhere in the call plus prose or a read-only
+        # command that mentions a protected path.
+        for cmd in (
+            'git checkout -q -b feat/x && gh issue comment 16 --body "... .countersign.toml ..."',
+            "git checkout -q -b feat/y; ls .githooks docs",
+            'mkdir -p build && git agent commit -m "docs: explain .claude/settings.json"',
+            "cp a b | cat .pi/extensions/countersign.ts",
+        ):
+            self.assertNotIn("no-guard-tampering", self.sh(cmd), cmd)
+        for cmd in (
+            'cp /tmp/x ".claude/settings.json"',
+            "cp /tmp/x '.githooks/pre-push'",
+            'ls && echo "{}" > ".agents/hooks.json"',
+            "echo hi && rm .claude/settings.json",
+            "bash -c 'rm .githooks/pre-push'",
+            "cd docs; git checkout -- ../.claude/settings.json .githooks/commit-msg",
+        ):
+            self.assertBlocked(cmd, "no-guard-tampering")
+
     def test_template_sources_with_adapter_names_are_not_protected(self) -> None:
         tpl = self.repo / "src" / "countersign" / "templates" / ".claude" / "settings.json"
         self.assertEqual(self.hits("write", {"path": str(tpl), "content": "{}"}), [])

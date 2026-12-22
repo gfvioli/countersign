@@ -671,13 +671,63 @@ def _check_shell(cmd: str, ctx: Context) -> list[Violation]:
             seen.add("no-secret-key-access")
 
     write_re = _mention_pattern(ctx.write_paths, ctx)
-    m_w = write_re.search(cmd) if write_re else None
-    if m_w and "no-guard-tampering" not in seen:
-        redirect = re.search(r">\|?\s*" + write_re.pattern, cmd)
-        writer = next((m for v in views if (m := _SHELL_WRITER_RE.search(v))), None)
-        if redirect or writer:
-            hits.append(Violation("no-guard-tampering", _TAMPER_WHY, m_w.group(0)))
+    if write_re and "no-guard-tampering" not in seen and write_re.search(cmd):
+        hit = _tampering_segment(cmd, write_re)
+        if hit:
+            hits.append(Violation("no-guard-tampering", _TAMPER_WHY, hit))
     return hits
+
+
+def _segments(code: str) -> list[str]:
+    """Split shell code into simple commands on unquoted `;`, `&`, `|` and newlines."""
+    out: list[str] = []
+    cur: list[str] = []
+    quote = ""
+    i, n = 0, len(code)
+    while i < n:
+        c = code[i]
+        if c == "\\" and quote != "'" and i + 1 < n:
+            cur.append(code[i : i + 2])
+            i += 2
+            continue
+        if quote:
+            if c == quote:
+                quote = ""
+        elif c in "'\"":
+            quote = c
+        elif c in ";&|\n":
+            out.append("".join(cur))
+            cur = []
+            i += 1
+            continue
+        cur.append(c)
+        i += 1
+    out.append("".join(cur))
+    return [seg for seg in (x.strip() for x in out) if seg]
+
+
+def _raw_codes(cmd: str, depth: int = 0) -> list[str]:
+    """The command plus every nested piece of executed shell code, unmasked."""
+    codes = [cmd]
+    if depth < _MAX_NESTING:
+        for code in _mask_shell(cmd)[1]:
+            codes.extend(_raw_codes(code, depth + 1))
+    return codes
+
+
+def _tampering_segment(cmd: str, write_re: re.Pattern[str]) -> str | None:
+    """A protected path written by one simple command: a writer verb (outside quotes) and the path
+    (quoted or not) in the same command, or a redirection onto the path. Prose and read-only
+    commands elsewhere in the same tool call don't count."""
+    redirect = re.compile(r">\|?\s*['\"]?" + write_re.pattern)
+    for code in _raw_codes(cmd):
+        for seg in _segments(code):
+            m = write_re.search(seg)
+            if not m:
+                continue
+            if redirect.search(seg) or _SHELL_WRITER_RE.search(_mask_shell(seg)[0]):
+                return m.group(0)
+    return None
 
 
 def _check_paths_and_args(tool: str, args: dict, ctx: Context, is_shell: bool) -> list[Violation]:
