@@ -22,8 +22,10 @@ The file holds identities and scopes, never secrets. Secrets live under the cred
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import secrets
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -223,6 +225,48 @@ def parse_config(data: dict) -> Config:
             )
         )
     return Config(version=version, human=human, agents=tuple(agents))
+
+
+def _toml_str(value: str) -> str:
+    # JSON string escapes (with non-ASCII as \uXXXX) are valid TOML basic strings.
+    return json.dumps(value, ensure_ascii=True)
+
+
+def dump_config(cfg: Config) -> str:
+    lines = ["# countersign configuration (design 0002). No secrets; written by countersign.", f"version = {cfg.version}"]
+    if cfg.human:
+        h = cfg.human
+        lines += ["", "[human]", f"github_login = {_toml_str(h.github_login)}", f"name = {_toml_str(h.name)}",
+                  f"email = {_toml_str(h.email)}", f"signing_key = {_toml_str(h.signing_key)}"]
+    for a in cfg.agents:
+        scopes = ", ".join(_toml_str(str(s)) for s in a.scopes)
+        lines += ["", "[[agent]]", f"name = {_toml_str(a.name)}", f"app_owner = {_toml_str(a.app_owner)}",
+                  f"app_id = {a.app_id}", f"app_slug = {_toml_str(a.app_slug)}", f"bot_user_id = {a.bot_user_id}",
+                  f"scopes = [{scopes}]"]
+    return "\n".join(lines) + "\n"
+
+
+def write_private(path: Path, data: bytes, mode: int = 0o600) -> None:
+    """Atomically replace `path`: an exclusive temporary file created with `mode` in the same
+    directory (created 0700 when missing), then rename. Never written under the default umask."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    tmp = path.parent / f".{path.name}.{secrets.token_hex(8)}.tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+    try:
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def save_config(cfg: Config, paths: Paths | None = None) -> None:
+    paths = paths or default_paths()
+    text = dump_config(cfg)
+    parse_config(tomllib.loads(text))  # never write a file load_config would reject
+    write_private(paths.config_file, text.encode())
 
 
 def load_config(paths: Paths | None = None) -> Config:
