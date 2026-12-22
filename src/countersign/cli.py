@@ -1,22 +1,24 @@
 """The `countersign` command line (design 0006).
 
-Wave 1 ships only the entry point; subcommands land with their waves (identity: wave 2,
-adopt/update: wave 3, protect/override: wave 4, init TUI: wave 5).
+Subcommands land with their waves (identity: wave 2, adopt/update: wave 3, protect/override:
+wave 4, init TUI: wave 5). Exit codes: 0 success, 1 operational error, 2 usage error,
+3 policy refusal.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import sys
 
 from countersign import __version__
 
+EXIT_OK, EXIT_ERROR, EXIT_USAGE, EXIT_POLICY = 0, 1, 2, 3
+
 COMPANION_COMMANDS = (
     "git agent <commit|rebase|cherry-pick|revert|merge|pull|am> ...  commit as the agent's bot",
     "git agent-push [--force-with-lease] [--base <branch>]          push as GitHub-Verified bot commits",
-)
-SUBCOMMANDS = (
-    "guard <check-tool|claude-hook|antigravity-hook|rules|paths>   the L1 rule engine (harness hooks)",
 )
 
 
@@ -24,28 +26,211 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="countersign",
         description="Verified, human-countersigned AI agent workflows for GitHub repositories.",
-        epilog="Commands:\n  "
-        + "\n  ".join(SUBCOMMANDS)
-        + "\n\nCompanion commands installed alongside countersign:\n  "
+        epilog="Also:\n  countersign guard <check-tool|claude-hook|antigravity-hook|rules|paths>"
+        "   the L1 rule engine (harness hooks)\n\nCompanion commands installed alongside countersign:\n  "
         + "\n  ".join(COMPANION_COMMANDS),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--version", action="version", version=f"countersign {__version__}")
+    sub = parser.add_subparsers(dest="command", metavar="<command>")
+
+    identity = sub.add_parser("identity", help="agent and human identities")
+    isub = identity.add_subparsers(dest="identity_command", metavar="<subcommand>")
+    ls = isub.add_parser("list", help="identities, scopes, App installations and mismatches")
+    ls.add_argument("--json", action="store_true", help="machine-readable output")
+    ls.add_argument("--offline", action="store_true", help="skip the GitHub lookups of installations")
+
+    tok = sub.add_parser(
+        "token",
+        help="print an installation token for the repository (agents: prefer `exec`)",
+        description="Prints a token that only works on one repository. On failure it prints "
+        "the invalid placeholder 'countersign-token-failed' and exits non-zero, so "
+        "`GH_TOKEN=$(countersign token) gh ...` never falls back to a human login.",
+    )
+    tok.add_argument("--repo", metavar="OWNER/REPO", help="target repository (default: the push remote)")
+
+    ex = sub.add_parser(
+        "exec",
+        help="run a command with GH_TOKEN/GITHUB_TOKEN for the repository's agent identity",
+        description="Runs the command with the agent's installation token. If no token can be "
+        "obtained, the command is not run.",
+    )
+    ex.add_argument("--repo", metavar="OWNER/REPO", help="target repository (default: the push remote)")
+    ex.add_argument("cmd", nargs=argparse.REMAINDER, metavar="-- command ...")
     return parser
 
 
+def _err(message: str) -> None:
+    print(f"countersign: {message}", file=sys.stderr)
+
+
+def _resolve_token(repo: str | None):
+    """(token, exit_code): the token for the target repository, or None and the exit code."""
+    from countersign import config, github, identity
+
+    try:
+        target = identity.current_target(repo)
+        cfg = config.load_config()
+        agent = identity.resolve(cfg, target)
+        return github.get_token(config.default_paths(), agent, target), EXIT_OK
+    except identity.TargetError as exc:
+        _err(str(exc))
+        return None, EXIT_USAGE
+    except (identity.ResolveError, github.NotInstalled) as exc:
+        _err(str(exc))
+        return None, EXIT_POLICY
+    except (config.ConfigError, github.GitHubError) as exc:
+        _err(str(exc))
+        return None, EXIT_ERROR
+
+
+def cmd_token(args: argparse.Namespace) -> int:
+    from countersign.github import TOKEN_FAILED
+
+    token, code = _resolve_token(args.repo)
+    print(token.value if token else TOKEN_FAILED)
+    return code
+
+
+def cmd_exec(args: argparse.Namespace) -> int:
+    cmd = list(args.cmd)
+    if cmd and cmd[0] == "--":
+        cmd = cmd[1:]
+    if not cmd:
+        _err("usage: countersign exec [--repo owner/repo] -- <command> [args...]")
+        return EXIT_USAGE
+    token, code = _resolve_token(args.repo)
+    if token is None:
+        _err(f"not running {cmd[0]!r}: no agent token")
+        return code
+    env = {**os.environ, "GH_TOKEN": token.value, "GITHUB_TOKEN": token.value}
+    sys.stdout.flush()
+    sys.stderr.flush()
+    try:
+        os.execvpe(cmd[0], cmd, env)
+    except OSError as exc:
+        _err(f"cannot run {cmd[0]!r}: {exc.strerror}")
+        return 127
+    return EXIT_ERROR  # unreachable
+
+
+def _mismatches(agent, installations) -> list[str]:
+    notes: list[str] = []
+    owner = agent.app_owner.lower()
+    by_account = {i.account.lower(): i for i in installations}
+    for scope in agent.scopes:
+        inst = by_account.get(scope.owner.lower())
+        if inst is None:
+            notes.append(f"scope {scope}: the App is not installed on {scope.owner}")
+        elif inst.repository_selection != "all":
+            if scope.repo is None:
+                notes.append(f"scope {scope}: the App is installed on selected repositories only")
+            elif f"{scope.owner}/{scope.repo}".lower() not in {r.lower() for r in inst.repositories}:
+                notes.append(f"scope {scope}: the App is not installed on this repository")
+    for inst in installations:
+        if inst.account.lower() != owner:
+            notes.append(f"installed on {inst.account}, which no scope covers (public App?)")
+            continue
+        if inst.repository_selection == "all":
+            if not any(s.repo is None for s in agent.scopes):
+                notes.append(f"installed on all repositories of {inst.account}; scopes allow only some")
+            continue
+        for full in inst.repositories:
+            o, _, r = full.partition("/")
+            if not any(s.matches(o, r) for s in agent.scopes):
+                notes.append(f"installed on {full}, which no scope covers")
+    return notes
+
+
+def cmd_identity_list(args: argparse.Namespace) -> int:
+    from countersign import config, github
+
+    try:
+        cfg = config.load_config()
+    except config.ConfigError as exc:
+        _err(str(exc))
+        return EXIT_ERROR
+    paths = config.default_paths()
+    rows = []
+    for agent in cfg.agents:
+        installations, error = None, None
+        if not args.offline:
+            try:
+                installations = github.list_installations(paths, agent)
+            except github.GitHubError as exc:
+                error = str(exc)
+        rows.append(
+            {
+                "name": agent.name,
+                "app_owner": agent.app_owner,
+                "app_slug": agent.app_slug,
+                "app_id": agent.app_id,
+                "git": {"name": agent.git_name, "email": agent.git_email},
+                "scopes": [str(s) for s in agent.scopes],
+                "installations": None
+                if installations is None
+                else [
+                    {"account": i.account, "repository_selection": i.repository_selection,
+                     "repositories": list(i.repositories)}
+                    for i in installations
+                ],
+                "installation_error": error,
+                "mismatches": [] if installations is None else _mismatches(agent, installations),
+            }
+        )
+    human = cfg.human
+    if args.json:
+        print(json.dumps({
+            "human": None if human is None else {
+                "github_login": human.github_login, "name": human.name, "email": human.email,
+                "signing_key": human.signing_key,
+            },
+            "agents": rows,
+        }, indent=2))
+        return EXIT_OK
+
+    if human:
+        print(f"human  {human.github_login}  {human.name} <{human.email}>  key {human.signing_key}")
+    else:
+        print("human  (none; a human runs `countersign identity add human`)")
+    if not rows:
+        print("agents (none; a human runs `countersign identity add agent`)")
+    for row in rows:
+        print(f"\nagent  {row['name']}  App {row['app_slug']} (owner {row['app_owner']}, id {row['app_id']})")
+        print(f"  commits as  {row['git']['name']} <{row['git']['email']}>")
+        print(f"  scopes      {', '.join(row['scopes']) or '(none)'}")
+        if row["installation_error"]:
+            print(f"  installed   unknown: {row['installation_error']}")
+        elif row["installations"] is not None:
+            for inst in row["installations"] or [{"account": "(nowhere)", "repository_selection": "",
+                                                  "repositories": []}]:
+                where = "all repositories" if inst["repository_selection"] == "all" else (
+                    ", ".join(inst["repositories"]) or "no repositories")
+                print(f"  installed   {inst['account']}: {where}")
+        for note in row["mismatches"]:
+            print(f"  mismatch    {note}")
+    return EXIT_OK
+
+
 def main(argv: list[str] | None = None) -> int:
-    args = sys.argv[1:] if argv is None else argv
-    if args and args[0] == "guard":
+    args_list = sys.argv[1:] if argv is None else argv
+    if args_list and args_list[0] == "guard":
         # Harness hooks call this on every tool call: dispatch before argparse, and import lazily.
         from countersign import guard
 
-        return guard.main(args[1:])
+        return guard.main(args_list[1:])
     parser = build_parser()
-    parser.parse_args(args)
-    if not args:
-        parser.print_help()
-    return 0
+    args = parser.parse_args(args_list)
+    if args.command == "token":
+        return cmd_token(args)
+    if args.command == "exec":
+        return cmd_exec(args)
+    if args.command == "identity":
+        if args.identity_command == "list":
+            return cmd_identity_list(args)
+        parser.parse_args(["identity", "--help"])
+    parser.print_help()
+    return EXIT_OK if not args_list else EXIT_USAGE
 
 
 if __name__ == "__main__":
