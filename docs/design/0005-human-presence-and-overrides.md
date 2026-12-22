@@ -67,6 +67,11 @@ countersign override <rule-id> --repo <owner/repo> --for 30m --reason "migrate c
 - **Never overridable:** `no-secret-key-access` (R15), L1 guardrail/hook self-protection (R11 writes to `.agents/`, `.claude/`, `.pi/`, `.githooks/`, `tools/countersign/`, `~/.config/countersign/`, `~/.local/state/countersign/`), and the human-only command rule. Credentials, guard integrity, and presence must never depend on an override.
 - **Overrides only affect L1.** L3 and L4 rules change only through reviewed configuration and `protect`.
 - `countersign override list` shows active overrides; `override revoke <id>` deletes one. Anyone, including an agent, may revoke, which only fails safe.
+- **As built (#21):**
+  - The id is the first 16 hex digits of the payload's SHA-256. Timestamps are UTC `YYYY-MM-DDTHH:MM:SSZ`. `--repo` defaults to the `origin` remote's `owner/repo`. Paths follow `XDG_STATE_HOME` and `XDG_CONFIG_HOME`.
+  - The guard checks overrides only for rules that fired. It verifies with `ssh-keygen -Y find-principals` and then `-Y verify`, and the principal must equal `created_by`. Each use is written to the audit log as `override.used`.
+  - The file format is **shared with ledge-rs's clean-room lock** (`tools/clean-room/lock.py`, guarapiche-labs/ledge-rs#236), so either tool reads the other's overrides.
+  - Until #32 is decided, R11 (`no-guard-tampering`) is in the never-overridable list.
 
 An agent cannot forge an override (no key), extend one (`not_after` is signed), or reuse one elsewhere (rule and repository are signed). It can delete one, which only makes the guard stricter.
 

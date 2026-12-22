@@ -838,8 +838,125 @@ def run_engines(tool: str, args: dict, ctx: Context) -> list[Violation]:
 
 
 def evaluate_with_engines(tool: str, args: dict, ctx: Context) -> list[Violation]:
-    """The built-in rules, then (only if they allow the call) the project engines."""
-    return evaluate_tool_call(tool, args, ctx) or run_engines(tool, args, ctx)
+    """The built-in rules (minus any covered by a valid signed override), then, only if they allow
+    the call, the project engines."""
+    return apply_overrides(evaluate_tool_call(tool, args, ctx), ctx, tool) or run_engines(tool, args, ctx)
+
+
+# --- Signed overrides (design 0005) --------------------------------------------------------------
+# Created by the human with `countersign override` (same format as ledge-rs's clean-room lock):
+# {payload_bytes, signature} files, signed under this namespace by a key in the trust anchor.
+OVERRIDE_NAMESPACE = "countersign-override"
+OVERRIDE_MAX_SECONDS = 8 * 3600
+NEVER_OVERRIDE = ("no-secret-key-access", "no-guard-tampering", "human-only-command")
+
+
+def _xdg(ctx: Context, var: str, default: str) -> str:
+    return os.environ.get(var) or os.path.join(ctx.home, default)
+
+
+def _origin_slug(ctx: Context) -> str:
+    if not ctx.repo_root:
+        return ""
+    try:
+        res = subprocess.run(["git", "-C", ctx.repo_root, "remote", "get-url", "origin"],
+                             capture_output=True, text=True, timeout=5, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    m = re.search(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$", res.stdout.strip())
+    return m.group(1).lower() if m else ""
+
+
+def _utc(text: str) -> float:
+    import calendar
+    import time
+
+    return float(calendar.timegm(time.strptime(text, "%Y-%m-%dT%H:%M:%SZ")))
+
+
+def _signed_by(payload: bytes, signature: str, anchor: str) -> str | None:
+    """The trust-anchor principal whose key made `signature` over `payload`, or None."""
+    import tempfile
+
+    env = {k: v for k, v in os.environ.items() if k not in ("SSH_AUTH_SOCK", "SSH_ASKPASS", "DISPLAY")}
+    with tempfile.TemporaryDirectory() as tmp:
+        sig = os.path.join(tmp, "override.sig")
+        with open(sig, "w") as fh:
+            fh.write(signature)
+        try:
+            found = subprocess.run(["ssh-keygen", "-Y", "find-principals", "-s", sig, "-f", anchor],
+                                   capture_output=True, text=True, timeout=10, env=env, check=False)
+            for principal in found.stdout.split():
+                ok = subprocess.run(["ssh-keygen", "-Y", "verify", "-n", OVERRIDE_NAMESPACE, "-I", principal,
+                                     "-f", anchor, "-s", sig], input=payload, capture_output=True, timeout=10,
+                                    env=env, check=False)
+                if ok.returncode == 0:
+                    return principal
+        except (OSError, subprocess.SubprocessError):
+            return None
+    return None
+
+
+def active_overrides(rules: set, ctx: Context, now: float | None = None) -> dict:
+    """{rule: override id} for valid overrides of `rules` in this repository. Verification (one
+    ssh-keygen call) only happens when a rule actually fired."""
+    import time
+
+    rules = {r for r in rules if r not in NEVER_OVERRIDE}
+    folder = os.path.join(_xdg(ctx, "XDG_STATE_HOME", ".local/state"), "countersign", "overrides")
+    anchor = os.path.join(_xdg(ctx, "XDG_CONFIG_HOME", ".config"), "countersign", "credentials", "human",
+                          "allowed_signers")
+    if not rules or not os.path.isdir(folder) or not os.path.isfile(anchor):
+        return {}
+    now = time.time() if now is None else now
+    slug = None
+    found: dict = {}
+    for name in sorted(os.listdir(folder)):
+        if not name.endswith(".json"):
+            continue
+        try:
+            with open(os.path.join(folder, name), encoding="utf-8") as fh:
+                record = json.load(fh)
+            payload_bytes = record["payload_bytes"].encode("utf-8")
+            payload = json.loads(payload_bytes)
+            rule = payload["rule"]
+            start, end = _utc(payload["not_before"]), _utc(payload["not_after"])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+        if rule not in rules or rule in found or not (start <= now < end) or end - start > OVERRIDE_MAX_SECONDS:
+            continue
+        if payload.get("repo") != "*":
+            slug = _origin_slug(ctx) if slug is None else slug
+            if not slug or str(payload.get("repo", "")).lower() != slug:
+                continue
+        principal = _signed_by(payload_bytes, str(record.get("signature", "")), anchor)
+        if principal and principal == payload.get("created_by"):
+            found[rule] = name[:-5]
+    return found
+
+
+def _audit_use(ctx: Context, rule: str, oid: str, tool: str) -> None:
+    try:
+        path = os.path.join(_xdg(ctx, "XDG_STATE_HOME", ".local/state"), "countersign", "audit.log")
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        with os.fdopen(fd, "a") as fh:
+            import time
+
+            fh.write(json.dumps({"time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "event": "override.used",
+                                 "rule": rule, "id": oid, "tool": tool, "source": "countersign guard"}) + "\n")
+    except OSError:
+        pass  # the audit log is a local record; never a reason to block or allow
+
+
+def apply_overrides(hits: list, ctx: Context, tool: str = "?") -> list:
+    """Drop violations covered by a valid override; never-overridable rules always stay."""
+    if not hits:
+        return hits
+    active = active_overrides({h.rule_id for h in hits}, ctx)
+    for rule, oid in active.items():
+        _audit_use(ctx, rule, oid, tool)
+    return [h for h in hits if h.rule_id not in active]
 
 
 def _check_payload(tool: str, args: object, cwd: object) -> int:

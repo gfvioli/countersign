@@ -190,6 +190,7 @@ class Proof:
     principal: str
     fingerprint: str
     challenge_sha256: str
+    signature: bytes = b""  # the verified signature over the challenge (overrides store it)
 
 
 def require_presence(
@@ -232,7 +233,7 @@ def require_presence(
     verify(challenge, signature, anchor, principal, namespace)
     if payload is None:
         check_fresh(challenge)  # callers with their own payload check their own validity window
-    proof = Proof(action, repo or "", principal, fingerprint(key), digest)
+    proof = Proof(action, repo or "", principal, fingerprint(key), digest, signature)
     append_audit(paths, {"event": "presence", "action": action, "repo": proof.repo,
                          "fingerprint": proof.fingerprint, "challenge_sha256": digest})
     return proof
