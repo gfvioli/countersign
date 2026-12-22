@@ -206,13 +206,19 @@ def add_human(
                 f"the trust anchor holds a different key than {pub}; pass --rotate to replace it "
                 "(proved with the current key first)"
             )
-        if cfg.human is None:
+        # Prove presence against the existing anchor. Without a [human] entry (e.g. another tool
+        # created the anchor), the key being added must be the anchored one: it proves itself.
+        if cfg.human is not None:
+            prove_with = cfg.human.signing_key
+        elif anchored == material:
+            prove_with = str(pub)
+        else:
             raise HumanSetupError(
-                "a trust anchor exists but config.toml has no [human] entry naming its key; "
-                "restore [human] signing_key, or remove the anchor deliberately by hand"
+                "the trust anchor holds another key and config.toml names no current key to prove "
+                "the rotation with; run `countersign identity add human --key <the anchored key>` first"
             )
         presence.require_presence(
-            paths, cfg.human.signing_key, "identity add human" + (" --rotate" if rotate else ""),
+            paths, prove_with, "identity add human" + (" --rotate" if rotate else ""),
             {"key": material}, None, f"{'rotate to' if anchored != material else 'refresh'} {pub}",
         )
     if bootstrapped or anchored != material:
@@ -225,7 +231,9 @@ def add_human(
         if material not in gh.signing_keys(user.login):
             raise HumanSetupError(f"GitHub does not list {pub} as a signing key of {user.login} yet")
 
-    cs_config.write_private(anchor, f"{user.noreply} {material}\n".encode())
+    if bootstrapped or anchored != material:
+        # Written only when created or rotated: other tools verify against the same file.
+        cs_config.write_private(anchor, f"{user.noreply} {material}\n".encode())
     human = cs_config.Human(user.login, user.name, user.noreply, str(pub))
     cs_config.save_config(replace(cfg, human=human), paths)
     principals = list(dict.fromkeys([user.noreply, _git_global("user.email") or user.noreply]))
