@@ -43,3 +43,7 @@ line-length = 120
 [tool.ruff.lint]
 select = ["E", "F", "W", "B", "UP", "EXE", "PLW1510"]
 ignore = ["E501"]  # line length is left to the formatter
+
+[tool.ruff.lint.per-file-ignores]
+# The guard is vendored into repositories whose harness may run Python 3.9 (design 0003).
+"**/guard.py" = ["UP036"]

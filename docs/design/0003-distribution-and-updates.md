@@ -72,6 +72,7 @@ maintainers = ["gfvioli"]                  # merge authority, CODEOWNERS, ADR ap
 accepted_bots = ["gfvioli-piagent[bot]"]   # agent authors the CI policy accepts on PRs (0004)
 
 [guard]
+engine = "vendored"                       # "installed" only for countersign itself (0004, "R11: which guard is live")
 extra_engines = ["tools/clean-room/wall.py"]   # project engines dispatched by tools/countersign/guard.py
 extra_protected_paths = []                 # repo-specific paths agents must never read or write (e.g. ".env")
 
@@ -80,6 +81,8 @@ required_checks = []                       # project CI checks required alongsid
 ```
 
 `extra_engines` generalizes what ledge-rs does by hand today. Rather than templating N separate hooks into `.claude/settings.json`, `.agents/hooks.json`, and `.pi/extensions/countersign.ts` (which would force every project engine to speak three harness protocols), the three harness adapters stay static and call `tools/countersign/guard.py` once. `guard.py` reads `.countersign.toml` and dispatches normalized `{"tool": ..., "input": ...}` JSON to every engine in `[guard] extra_engines` (`check-tool` protocol: exit `0` allow, non-zero block, fail-closed on missing or crashing engines).
+
+`engine` selects which adapter variant `adopt`/`update` render: `vendored` (every adopting repository) calls `python3 tools/countersign/guard.py`; `installed` calls `countersign guard`, so the in-repository guard is source rather than the live guard. Only countersign itself uses `installed` ([0004](0004-enforcement-layers.md), "R11: which guard is live").
 
 Recording `ejected` paths in `.countersign.toml` (rather than only inside generated `.countersign.lock`) makes taking ownership of a managed file an explicit, reviewable policy change that `update` never overwrites.
 
@@ -115,7 +118,7 @@ Prints the installed tool version, the repository's pinned version, drift (modif
 
 ### Migrating the current repositories
 
-- **countersign itself:** it develops the templates in `src/countersign/templates/` and also adopts itself, so its own `AGENTS.md`, `CODEOWNERS`, hooks and CI come from the same managed content. During development before a new release tag exists, `countersign update --from-source` (valid only inside the `countersign` repository) renders managed files directly from the working tree's `src/countersign/templates/` and `./scripts/check.sh` asserts zero drift between `src/countersign/templates/` and the repository's own adopted files. That makes every template PR its own first adoption test.
+- **countersign itself:** it develops the templates in `src/countersign/templates/` and also adopts itself, so its own `AGENTS.md`, `CODEOWNERS`, hooks and CI come from the same managed content. During development before a new release tag exists, `countersign update --from-source` (valid only inside the `countersign` repository) renders managed files directly from the working tree's `src/countersign/templates/` and `./scripts/check.sh` asserts zero drift between `src/countersign/templates/` and the repository's own adopted files. That makes every template PR its own first adoption test. `update --from-source` is **human-only**: it renders agent-editable source into the live adapters, so an agent runs everything up to it, and the human runs it before merging when a PR changes adapter templates (0004, "R11: which guard is live").
 - **ledge-rs:** `countersign adopt --adopt-existing`. Then reconcile the PR 186 files against the managed versions, move the clean-room adapters into `extra_engines`, keep the clean-room sections in the project part of `AGENTS.md`, and open the rework of PR 186 as "adopt countersign vX".
 - `git scaffold` and the zsh `git init` wrapper are retired. The dotfiles wrapper may call `countersign adopt` in `~/code/mine/*`, but that stays personal and outside countersign.
 

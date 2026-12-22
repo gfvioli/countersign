@@ -1,12 +1,12 @@
 {
-  "workflow-guardrails": {
+  "countersign": {
     "PreToolUse": [
       {
         "matcher": "*",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$(git rev-parse --show-toplevel 2>/dev/null || pwd)/tools/guardrails/workflow.py\" antigravity-hook || echo '{\"decision\":\"deny\",\"reason\":\"workflow guardrail engine could not run (failing closed). See AGENTS.md.\"}'",
+            "command": "PATH=\"$PATH:$HOME/.local/bin\"; countersign guard antigravity-hook || echo '{\"decision\":\"deny\",\"reason\":\"countersign guard could not run; ask the human to install it: uv tool install git+https://github.com/gfvioli/countersign (failing closed)\"}'",
             "timeout": 10
           }
         ]

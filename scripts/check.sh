@@ -37,6 +37,14 @@ if [ -f pyproject.toml ]; then
     PYTHONPATH=src python3 -m unittest discover -s tests -p "test_*.py" -q
   fi
 
+  # Vendored guards run under whatever python3 a GUI harness finds (design 0003): keep the guard
+  # working on the oldest supported interpreter. Needs uv (it fetches Python 3.9 on demand).
+  if uv --version >/dev/null 2>&1; then
+    echo "==> Guard on Python 3.9 (vendored-copy floor)"
+    PYTHONPATH=src uv run --quiet --no-project --python 3.9 \
+      python -m unittest discover -s tests -p "test_guard.py" -q
+  fi
+
   # Install the package the way users do (`uv tool install`; a plain venv when uv is absent) into a
   # scratch directory, then re-run the git-agent suites against the installed entry points.
   echo "==> Packaged commands (install + git agent suites)"
@@ -56,6 +64,14 @@ if [ -f pyproject.toml ]; then
     [ -x "$pkg_bin/$cmd" ] || { echo "packaged command missing: $cmd" >&2; exit 1; }
   done
   "$pkg_bin/countersign" --version
+  # Installed guard (how this repository's adapters run it): the in-repo guard is source and stays
+  # editable, while adapters stay protected (design 0004, "R11: which guard is live").
+  guard_exit() {
+    printf '{"tool":"write","input":{"path":"%s","content":"x"}}' "$1" \
+      | "$pkg_bin/countersign" guard check-tool 2>/dev/null && echo 0 || echo $?
+  }
+  [ "$(guard_exit tools/countersign/guard.py)" = 0 ] || { echo "installed guard protects in-repo source" >&2; exit 1; }
+  [ "$(guard_exit .claude/settings.json)" = 2 ] || { echo "installed guard lets adapters be written" >&2; exit 1; }
   COUNTERSIGN_BIN_DIR="$pkg_bin" "$pkg_python" -m unittest discover -s tools/guardrails -p "test_agent_*.py" -q
 fi
 

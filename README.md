@@ -83,6 +83,6 @@ git() {
 | `docs/design/` | Living subsystem design notes (`TEMPLATE.md`). |
 | `docs/sessions/` | Session logs with mandatory `## Handover` section for cross-session / cross-model continuity. |
 | `.githooks/` + `scripts/install-hooks.sh` | `commit-msg` (enforces DCO `Signed-off-by:` + Conventional Commits) and `pre-push` (blocks direct pushes to `main` after initial push and checks commit signatures). |
-| `tools/guardrails/workflow.py` + `.agents/` + `.claude/` + `.pi/` | Fail-closed harness hooks blocking `gh pr merge`, direct `git push origin main`, package publishing, `gh run cancel`, `--no-verify`, manual ADR acceptance, and reading `~/.config/gfvioli-piagent/`. |
+| `tools/countersign/guard.py` (`countersign guard`) + `.agents/` + `.claude/` + `.pi/` | Fail-closed harness hooks blocking merges and approvals by agents, direct pushes to `main`, `gh` with the human's login, package publishing, `gh run cancel`, `--no-verify`, human-only `countersign` commands, manual ADR acceptance, credential access, and edits to the live guard. `countersign guard rules` and `countersign guard paths` list what is enforced. |
 | `scripts/check.sh` | Canonical local verification entrypoint before pushing to CI. |
 | `scripts/bootstrap-github.sh` | Idempotently syncs standard GitHub labels (`decision`, `P1`–`P3`, `size: S/M/L`). |

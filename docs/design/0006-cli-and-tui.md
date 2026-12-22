@@ -31,7 +31,7 @@ countersign token [--repo owner/repo]          → prints an installation token 
 countersign exec [--repo owner/repo] -- <cmd…> → runs cmd with GH_TOKEN/GITHUB_TOKEN for the resolved agent
 
 countersign adopt [--adopt-existing|--overwrite] [--modules …]
-countersign update [--open-pr] [--force] [--from-source]
+countersign update [--open-pr] [--force] [--from-source]   (--from-source: human-only)
 countersign status [--json]
 countersign eject <path>
 
@@ -41,6 +41,7 @@ countersign override list | revoke <id>
 
 countersign doctor [--identity <agent>] [--fix] [--json]
 countersign presence check                     (human-only self-test)
+countersign guard <check-tool|claude-hook|antigravity-hook|rules|paths>   (L1 engine; harness adapters call it)
 
 git agent <commit|rebase|cherry-pick|revert|am|merge --ff-only|pull --rebase> …   (separate entry point: git-agent)
 git agent-push [<remote>] [<branch>] [--force-with-lease] [--base <[remote/]branch>]   (separate entry point: git-agent-push)

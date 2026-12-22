@@ -40,7 +40,7 @@ A rule is **covered** when L3 or L4 enforces it. Rules that can only run in L1 o
 | R8 | Squash-only merges | – | – | – | **`pull_request` rule allowed method: squash; repo settings: squash only** |
 | R9 | No force pushes or deletions of the default branch | – | – | – | **`non_fast_forward`, `deletion`** |
 | R10 | Required checks pass on the up-to-date branch | – | – | – | **`required_status_checks` (strict)** |
-| R11 | Managed files are not modified (lock matches base branch, except explicit `update`/`eject`/config renders) | **yes** (blocks agent writes to `.agents/`, `.claude/`, `.pi/`, `.githooks/`, `tools/countersign/`, and `[guard] extra_engines`) | – | **yes** (evaluated from base branch) | – |
+| R11 | Managed files are not modified (lock matches base branch, except explicit `update`/`eject`/config renders) | **yes** (blocks agent writes to `.agents/`, `.claude/`, `.pi/`, `.githooks/`, the **live** guard, and `[guard] extra_engines`; see "R11: which guard is live") | – | **yes** (evaluated from base branch) | – |
 | R12 | ADRs are never marked `Accepted` by hand | yes | – | **yes** (diff check, ignoring `adr-accept` commits) | – |
 | R13 | No releases or publishing by agents; release secrets isolated from branch workflows | yes | – | – | **tag ruleset: creating `v*` tags restricted to maintainers; publishing secrets stored in tag/reviewer-gated GitHub Environments, never repo-wide Actions secrets** |
 | R14 | Agents never cancel or re-run CI | yes | – | – | App has `actions: read` only |
@@ -93,9 +93,24 @@ The App has `contents: write`, so it could call the merge API. Under "restrict u
 `gh` stores the human's token locally, so an agent shell can run `gh pr merge` or `gh api -X PUT …` **as the human**, unless the command is made to use the agent's token. The guard:
 1. Blocks every `gh` invocation that does not run under `countersign exec -- gh …`, or with `GH_TOKEN`/`GITHUB_TOKEN` set inline from `countersign token` (during Wave 1, before Wave 2 ships `countersign token` and `identity import` replaces `~/.local/bin/gh-app-token` with a shim, the guard temporarily accepts `GH_TOKEN=$(~/.local/bin/gh-app-token)` as well so agents do not lock themselves out of `gh`).
 2. Always blocks `gh auth token`, `gh auth status --show-token`, `gh auth login|logout|refresh|setup-git`, `gh secret`, `gh variable` and `gh ssh-key`.
-3. Protects `~/.config/gh/` under R15, and protects `.agents/`, `.claude/`, `.pi/`, `.githooks/`, `tools/countersign/`, and `[guard] extra_engines` against agent writes under R11 so an agent cannot overwrite the live guard mid-session to bypass R15/R16.
+3. Protects `~/.config/gh/` under R15, and protects `.agents/`, `.claude/`, `.pi/`, `.githooks/`, the live guard, and `[guard] extra_engines` against agent writes under R11 so an agent cannot overwrite the live guard mid-session to bypass R15/R16.
 
 The human uses their own `gh` freely in their own terminal; the guard only sees agent tool calls.
+
+### R11: which guard is live
+
+L1 self-protection guards the code that is **actually enforcing** in the current session. Protecting a fixed path would block development of countersign itself, whose job is to change the guard. The engine therefore protects the directory it is running from when that directory is inside the repository, and otherwise leaves the in-repository copy editable:
+
+| Repository | Harness adapters call | Live guard | `tools/countersign/` and `src/countersign/` |
+| --- | --- | --- | --- |
+| Adopting repositories (default, `[guard] engine = "vendored"`) | `python3 tools/countersign/guard.py <mode>` | the vendored copy, pinned by `.countersign.lock` | **write-protected** (the live guard) |
+| countersign itself (`[guard] engine = "installed"`) | `countersign guard <mode>` (the `uv tool` install) | the installed package under `~/.local/share/uv/tools/countersign/` | ordinary source, editable; the vendored copy is checked byte-identical to `src/countersign/guard.py` |
+
+- In both cases the adapters (`.agents/`, `.claude/`, `.pi/`, `.githooks/`), `[guard] extra_engines`, countersign's user config and state, and the installation itself (`~/.local/share/uv/tools/countersign`, `~/.local/bin/{countersign,git-agent,git-agent-commit,git-agent-push}`) are write-protected. Installing, upgrading or removing countersign with `uv tool`/`pipx` is blocked too: it would swap the live guard.
+- An agent can change an adapter's *source* (`src/countersign/templates/…` from wave 3), but the rendered adapters only change when a human runs `countersign update --from-source` (human-only). The installed guard only changes when a human reinstalls it. So an agent can never edit the guard that is checking it, in either kind of repository.
+- With `engine = "installed"`, a missing `countersign` command blocks every tool call with an install hint (fail closed). Adapters add `~/.local/bin` to `PATH`, because GUI harnesses often start without it.
+- Claude Code blocks a call only on exit code `2`; any other non-zero exit lets it through. The engine therefore exits `2` on errors too, and the Claude adapter maps any other failure (for example a missing interpreter) to `2`.
+- `.countersign.toml` `[guard] engine` is read only when `adopt`/`update` render the adapters; the guard never reads it at runtime, so an agent editing it on a branch changes nothing until a human renders and merges the result.
 
 ### `countersign protect` (human-only, [0005](0005-human-presence-and-overrides.md))
 

@@ -14,7 +14,7 @@ from pathlib import Path
 # Commands under test: the packaged entry points when COUNTERSIGN_BIN_DIR is set (check.sh installs
 # the package into a scratch tool directory), otherwise the source-checkout shims in scripts/.
 _SCRIPTS = Path(os.environ.get("COUNTERSIGN_BIN_DIR") or Path(__file__).resolve().parents[2] / "scripts")
-BOT_EMAIL = "370413297+gfvioli-piagent[bot]@users.noreply.github.com"
+BOT_EMAIL = "1000001+example-agent[bot]@users.noreply.github.com"
 HUMAN_EMAIL = "human@example.com"
 
 
@@ -37,6 +37,8 @@ class GitAgentTests(unittest.TestCase):
             "GIT_CONFIG_NOSYSTEM": "1",
             "SSH_AUTH_SOCK": "/nonexistent/agent.sock",
             "GIT_AUTHOR_NAME": "Env Override",  # must not leak into agent commits
+            "AGENT_GIT_NAME": "example-agent[bot]",  # neutral identity, not the legacy default
+            "AGENT_GIT_EMAIL": BOT_EMAIL,
         }
         self.git("init", "-q", "-b", "main")
         for key, val in (
@@ -89,7 +91,7 @@ class GitAgentTests(unittest.TestCase):
         self.agent_commit("b")
         self.assert_bot_unsigned("HEAD")
         self.assertNotEqual(self.fmt("HEAD", "%an"), "Env Override")
-        self.assertIn(f"Signed-off-by: gfvioli-piagent[bot] <{BOT_EMAIL}>", self.fmt("HEAD", "%B"))
+        self.assertIn(f"Signed-off-by: example-agent[bot] <{BOT_EMAIL}>", self.fmt("HEAD", "%B"))
         self.assertEqual(self.git("agent-commit", "--allow-empty", "-q", "-m", "chore: x").returncode, 0)
         self.assert_bot_unsigned("HEAD")
         self.assert_no_sign_attempts()
@@ -142,7 +144,7 @@ class GitAgentTests(unittest.TestCase):
         self.assert_bot_unsigned("HEAD")
         self.agent("revert", "--no-edit", "HEAD")
         self.assert_bot_unsigned("HEAD")
-        self.assertIn("Signed-off-by: gfvioli-piagent[bot]", self.fmt("HEAD", "%B"))
+        self.assertIn("Signed-off-by: example-agent[bot]", self.fmt("HEAD", "%B"))
         self.assertFalse((self.repo / "picked").exists())
         self.assert_no_sign_attempts()
 
