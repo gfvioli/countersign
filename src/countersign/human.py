@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -132,14 +133,24 @@ def test_signature(key: Path, principal: str) -> None:
     presence.check_fresh(payload)
 
 
+_KEY_TYPE = re.compile(r"^(?:ssh-|ecdsa-|sk-ssh-|sk-ecdsa-)[a-z0-9@.-]+$")
+
+
 def _anchor_key(anchor: Path) -> str | None:
+    """`<type> <base64>` of the first signer in an `allowed_signers` file. Lines are
+    `principals [options] keytype base64 [comment]`; options such as `namespaces="..."` sit
+    between the principals and the key, so the key is found by its type, not its position."""
     try:
-        for line in anchor.read_text().splitlines():
-            parts = line.split()
-            if len(parts) >= 3 and not line.lstrip().startswith("#"):
-                return " ".join(parts[1:3])
+        lines = anchor.read_text().splitlines()
     except FileNotFoundError:
         return None
+    for line in lines:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        parts = line.split()
+        for i, token in enumerate(parts[1:-1], start=1):
+            if _KEY_TYPE.match(token):
+                return f"{token} {parts[i + 1]}"
     return None
 
 

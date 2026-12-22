@@ -237,6 +237,20 @@ class AddHumanTests(unittest.TestCase):
         self.assertEqual(code, 3, out)
         self.assertFalse(self.config.exists())
 
+    def test_an_anchor_with_allowed_signers_options(self) -> None:
+        # ledge-rs writes: <email> namespaces="countersign-presence,countersign-override" <key>
+        self.keygen(self.key, OLD)
+        self.anchor.parent.mkdir(parents=True)
+        original = (f'alice@example.com namespaces="countersign-presence,countersign-override" '
+                    f"{self.material(self.key)} t\n")
+        self.anchor.write_text(original)
+        self.anchor.chmod(0o600)
+        self.gh_state_write([self.material(self.key)])
+        code, out, prompts = self.run_on_pty([OLD])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(prompts, 1)
+        self.assertEqual(self.anchor.read_text(), original)
+
     def gh_state_write(self, keys: list[str]) -> None:
         self.state.write_text(json.dumps({"keys": keys, "titles": []}))
 
