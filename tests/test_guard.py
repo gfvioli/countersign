@@ -369,6 +369,78 @@ class GuardTampering(GuardTestCase):
         self.assertTrue(self.hits("write", {"path": f"{installed}/guard.py", "content": "x"}))
 
 
+class ProjectPolicy(GuardTestCase):
+    """`.countersign.toml`: `[guard] locked_paths` and `extra_engines` (#30)."""
+
+    def policy(self, text: str) -> None:
+        (self.repo / ".countersign.toml").write_text(text)
+        self.rebuild()
+
+    def engine(self, rel: str, body: str) -> Path:
+        path = self.repo / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("import json, sys\npayload = json.load(sys.stdin)\n" + body)
+        return path
+
+    def test_policy_file_and_locked_paths_are_write_protected(self) -> None:
+        self.policy('[guard]\nlocked_paths = ["CLEAN_ROOM.md", ".github/CODEOWNERS", "tools/clean-room"]\n')
+        for rel in (".countersign.toml", "CLEAN_ROOM.md", ".github/CODEOWNERS", "tools/clean-room/wall.py"):
+            self.assertIn("no-guard-tampering", {h.rule_id for h in self.hits("write", {"path": rel, "content": "x"})}, rel)
+            self.assertEqual(self.hits("read", {"path": rel}), [], rel)  # locked, not secret
+        self.assertBlocked("sed -i s/x/y/ CLEAN_ROOM.md", "no-guard-tampering")
+        self.assertBlocked("echo '' > .countersign.toml", "no-guard-tampering")
+        self.assertAllowed("cat CLEAN_ROOM.md")
+        self.assertEqual(self.hits("write", {"path": "docs/CLEAN_ROOM.md", "content": "x"}), [])
+
+    def test_engines_must_also_allow_the_call(self) -> None:
+        seen = self.tmp / "seen.json"
+        self.engine("tools/clean-room/wall.py", f"open({str(seen)!r}, 'w').write(json.dumps(payload))\n"
+                    "if 'forbidden' in json.dumps(payload['input']):\n"
+                    "    print('clean-room wall: forbidden source', file=sys.stderr); sys.exit(2)\n")
+        self.policy('[guard]\nextra_engines = ["tools/clean-room/wall.py"]\n')
+        self.assertEqual(guard.evaluate_with_engines("bash", {"command": "ls"}, self.ctx), [])
+        self.assertEqual(json.loads(seen.read_text()), {"tool": "bash", "input": {"command": "ls"}, "cwd": str(self.repo)})
+        hits = guard.evaluate_with_engines("bash", {"command": "cat forbidden.c"}, self.ctx)
+        self.assertEqual([h.rule_id for h in hits], ["project-engine"])
+        self.assertIn("clean-room wall: forbidden source", hits[0].why)
+
+    def test_engines_run_only_when_the_built_in_rules_allow(self) -> None:
+        seen = self.tmp / "seen.json"
+        self.engine("tools/wall.py", f"open({str(seen)!r}, 'w').write('called')\n")
+        self.policy('[guard]\nextra_engines = ["tools/wall.py"]\n')
+        hits = guard.evaluate_with_engines("bash", {"command": "git push origin main"}, self.ctx)
+        self.assertIn("no-direct-main-push", {h.rule_id for h in hits})
+        self.assertFalse(seen.exists())
+
+    def test_missing_crashing_and_hanging_engines_fail_closed(self) -> None:
+        self.policy('[guard]\nextra_engines = ["tools/missing.py"]\n')
+        self.assertIn("missing", guard.run_engines("bash", {"command": "ls"}, self.ctx)[0].why)
+        self.engine("tools/crash.py", "raise RuntimeError('boom')\n")
+        self.policy('[guard]\nextra_engines = ["tools/crash.py"]\n')
+        self.assertIn("boom", guard.run_engines("bash", {"command": "ls"}, self.ctx)[0].why)
+        self.engine("tools/hang.py", "import time; time.sleep(30)\n")
+        self.policy('[guard]\nextra_engines = ["tools/hang.py"]\n')
+        with unittest.mock.patch.object(guard, "ENGINE_TIMEOUT", 0.5):
+            self.assertIn("could not run", guard.run_engines("bash", {"command": "ls"}, self.ctx)[0].why)
+
+    def test_non_python_engines_and_every_engine_is_consulted(self) -> None:
+        sh = self.repo / "tools" / "deny.sh"
+        sh.parent.mkdir(parents=True, exist_ok=True)
+        sh.write_text("#!/bin/sh\necho 'second engine says no' >&2\nexit 1\n")
+        sh.chmod(0o755)
+        self.engine("tools/allow.py", "")
+        self.policy('[guard]\nextra_engines = ["tools/allow.py", "tools/deny.sh"]\n')
+        hits = guard.run_engines("read", {"path": "README.md"}, self.ctx)
+        self.assertIn("second engine says no", hits[0].why)
+
+    def test_check_tool_cli_dispatches_engines(self) -> None:
+        self.engine("tools/wall.py", "print('wall says no', file=sys.stderr); sys.exit(3)\n")
+        self.policy('[guard]\nextra_engines = ["tools/wall.py"]\n')
+        res = EntryPoints.run_cli(self, "check-tool", {"tool": "bash", "input": {"command": "ls"}})  # type: ignore[arg-type]
+        self.assertEqual(res.returncode, 2)
+        self.assertIn("wall says no", res.stderr)
+
+
 class AdrRule(GuardTestCase):
     def test_blocks_manual_adr_acceptance_but_allows_proposed_and_amendments(self) -> None:
         adr_dir = self.repo / "docs" / "adr"

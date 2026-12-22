@@ -75,12 +75,13 @@ accepted_bots = ["alice-agent[bot]"]       # agent authors the CI policy accepts
 engine = "vendored"                       # "installed" only for countersign itself (0004, "R11: which guard is live")
 extra_engines = ["tools/clean-room/wall.py"]   # project engines dispatched by tools/countersign/guard.py
 extra_protected_paths = []                 # repo-specific paths agents must never read or write (e.g. ".env")
+locked_paths = []                          # repo paths agents must never write (e.g. "CLEAN_ROOM.md", ".github/CODEOWNERS")
 
 [protect]
 required_checks = []                       # project CI checks required alongside "countersign / policy" (0004)
 ```
 
-`extra_engines` generalizes what ledge-rs does by hand today. Rather than templating N separate hooks into `.claude/settings.json`, `.agents/hooks.json`, and `.pi/extensions/countersign.ts` (which would force every project engine to speak three harness protocols), the three harness adapters stay static and call `tools/countersign/guard.py` once. `guard.py` reads `.countersign.toml` and dispatches normalized `{"tool": ..., "input": ...}` JSON to every engine in `[guard] extra_engines` (`check-tool` protocol: exit `0` allow, non-zero block, fail-closed on missing or crashing engines).
+`.countersign.toml` itself is write-protected for agents (it names the engines and locked paths, so editing it could disable them); changes go through a human and the CI R11 check. `extra_engines` generalizes what ledge-rs does by hand today. Rather than templating N separate hooks into `.claude/settings.json`, `.agents/hooks.json`, and `.pi/extensions/countersign.ts` (which would force every project engine to speak three harness protocols), the three harness adapters stay static and call `tools/countersign/guard.py` once. `guard.py` reads `.countersign.toml` and dispatches normalized `{"tool": ..., "input": ...}` JSON to every engine in `[guard] extra_engines` (`check-tool` protocol: exit `0` allow, non-zero block, fail-closed on missing or crashing engines).
 
 `engine` selects which adapter variant `adopt`/`update` render: `vendored` (every adopting repository) calls `python3 tools/countersign/guard.py`; `installed` calls `countersign guard`, so the in-repository guard is source rather than the live guard. Only countersign itself uses `installed` ([0004](0004-enforcement-layers.md), "R11: which guard is live").
 
