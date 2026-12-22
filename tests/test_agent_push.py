@@ -193,5 +193,119 @@ class GitAgentPushTests(unittest.TestCase):
                 os.chdir(old_cwd)
 
 
+class RepoTestCase(unittest.TestCase):
+    """A scratch repository as the working directory."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: subprocess.run(["rm", "-rf", str(self.tmp)], check=False))
+        self.repo = self.tmp / "repo"
+        self.repo.mkdir()
+        old = Path.cwd()
+        os.chdir(self.repo)
+        self.addCleanup(os.chdir, old)
+        self.git("init", "-q", "-b", "main")
+
+    def git(self, *args: str, cwd: Path | None = None) -> str:
+        return subprocess.run(["git", *args], cwd=cwd or self.repo, check=True, capture_output=True,
+                              text=True).stdout.strip()
+
+    def commit(self, name: str, email: str, msg: str, cwd: Path | None = None) -> str:
+        (Path(cwd or self.repo) / msg.replace(" ", "_")).write_text(msg)
+        self.git("add", "-A", cwd=cwd)
+        self.git("-c", f"user.name={name}", "-c", f"user.email={email}", "-c", "commit.gpgsign=false",
+                 "commit", "-q", "-m", msg, cwd=cwd)
+        return self.git("rev-parse", "HEAD", cwd=cwd)
+
+
+MY_BOT = ("example-agent[bot]", "1000001+example-agent[bot]@users.noreply.github.com")
+OTHER_BOT = ("other-agent[bot]", "2000001+other-agent[bot]@users.noreply.github.com")
+
+
+@unittest.skipIf(gap is None, "git-agent-push not importable")
+class ExactAuthorshipTests(RepoTestCase):
+    def test_only_the_resolved_bots_commits_are_published(self) -> None:
+        base = self.commit("Alice", "alice@example.com", "base")
+        mine = self.commit(*MY_BOT, "mine")
+        self.assertEqual(gap.plan_unsigned_chain(base, mine, MY_BOT[1]), (base, [mine]))
+        # Case-insensitive, like GitHub's email matching.
+        self.assertEqual(gap.plan_unsigned_chain(base, mine, MY_BOT[1].upper())[1], [mine])
+        theirs = self.commit(*OTHER_BOT, "theirs")
+        with self.assertRaises(gap.AgentPushError) as ctx:
+            gap.plan_unsigned_chain(base, theirs, MY_BOT[1])
+        self.assertIn("other-agent[bot]", str(ctx.exception))
+        # The legacy identity (no resolved email) keeps accepting any bot author.
+        self.assertEqual(gap.plan_unsigned_chain(base, theirs)[1], [mine, theirs])
+
+
+@unittest.skipIf(gap is None, "git-agent-push not importable")
+class BaseRefTests(RepoTestCase):
+    """`--base` in fork clones: the push remote's branch, or `upstream`'s when it is ahead."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.commit("Alice", "alice@example.com", "base")
+        self.upstream = self.tmp / "upstream.git"
+        self.fork = self.tmp / "fork.git"
+        self.git("clone", "-q", "--bare", str(self.repo), str(self.upstream))
+        self.git("clone", "-q", "--bare", str(self.repo), str(self.fork))
+        self.git("remote", "add", "origin", str(self.fork))
+        self.git("remote", "add", "upstream", str(self.upstream))
+
+    def advance_upstream(self) -> None:
+        work = self.tmp / "work"
+        self.git("clone", "-q", str(self.upstream), str(work))
+        self.commit("Alice", "alice@example.com", "upstream moved", cwd=work)
+        self.git("push", "-q", "origin", "main", cwd=work)
+
+    def test_push_remote_branch_when_current(self) -> None:
+        self.assertEqual(gap.resolve_base_ref("origin", "main"), "origin/main")
+
+    def test_upstream_when_the_fork_is_behind(self) -> None:
+        self.advance_upstream()
+        self.assertEqual(gap.resolve_base_ref("origin", "main"), "upstream/main")
+
+    def test_upstream_when_the_fork_lacks_the_branch(self) -> None:
+        self.git("--git-dir", str(self.upstream), "branch", "release", "main")
+        self.assertEqual(gap.resolve_base_ref("origin", "release"), "upstream/release")
+
+    def test_explicit_remote_and_missing_refs(self) -> None:
+        self.advance_upstream()
+        self.assertEqual(gap.resolve_base_ref("origin", "origin/main"), "origin/main")
+        self.assertEqual(gap.resolve_base_ref("origin", "upstream/main"), "upstream/main")
+        with self.assertRaises(gap.AgentPushError):
+            gap.resolve_base_ref("origin", "no-such-branch")
+
+
+@unittest.skipIf(gap is None, "git-agent-push not importable")
+class TokenSourceTests(unittest.TestCase):
+    def test_resolved_identity_uses_countersign_tokens_and_ignores_the_environment(self) -> None:
+        from unittest import mock
+
+        from countersign import config, github
+        from countersign.git_agent import BotIdentity
+        from countersign.identity import Target
+
+        agent = config.parse_config({"version": 1, "agent": [{
+            "name": "example", "app_owner": "acme", "app_id": 1, "app_slug": "example-agent",
+            "bot_user_id": 1000001, "scopes": ["acme/*"]}]}).agents[0]
+        bot = BotIdentity(agent.git_name, agent.git_email, Target("acme", "widgets"), agent)
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "ghs_from_env"}), \
+                mock.patch.object(github, "get_token", return_value=github.Token("ghs_resolved", 0)) as get:
+            self.assertEqual(gap.get_app_token(bot), "ghs_resolved")
+        self.assertEqual(get.call_args.args[2], Target("acme", "widgets"))
+        with mock.patch.object(github, "get_token", side_effect=github.NotInstalled("not installed")):
+            with self.assertRaises(gap.AgentPushError):
+                gap.get_app_token(bot)
+
+    def test_legacy_identity_keeps_the_environment_token(self) -> None:
+        from unittest import mock
+
+        from countersign.git_agent import BotIdentity
+
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "ghs_from_env"}):
+            self.assertEqual(gap.get_app_token(BotIdentity("x[bot]", "1+x[bot]@e", None, None)), "ghs_from_env")
+
+
 if __name__ == "__main__":
     unittest.main()

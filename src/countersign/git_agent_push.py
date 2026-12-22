@@ -34,6 +34,9 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from countersign.git_agent import LEGACY_WARNING, BotIdentity, IdentityError, resolve_bot
+from countersign.identity import push_remote
+
 PROTECTED_BRANCHES = {"main", "master"}
 GITHUB_REMOTE_RE = re.compile(
     r"^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/\s]+)/([^/\s]+?)(?:\.git)?$"
@@ -133,7 +136,19 @@ def diff_tree_entries(parent_sha: str, child_sha: str) -> list[tuple[str, str, s
     return out
 
 
-def get_app_token() -> str:
+def get_app_token(bot: BotIdentity | None = None) -> str:
+    """The resolved agent's installation token for the pushed repository. Only while no countersign
+    config exists (before `countersign identity import`, #14) does the legacy path apply:
+    GH_TOKEN/GITHUB_TOKEN, then the legacy token helper."""
+    if bot is not None and bot.agent is not None and bot.target is not None:
+        from countersign import config as cs_config
+        from countersign import github as cs_github
+
+        try:
+            token = cs_github.get_token(cs_config.default_paths(), bot.agent, bot.target)
+        except cs_github.GitHubError as exc:
+            raise AgentPushError(str(exc)) from None
+        return token.value
     env_tok = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
     if env_tok:
         return env_tok.strip()
@@ -217,8 +232,12 @@ class GitHubGitClient:
             self.request("PATCH", f"/git/refs/heads/{quoted}", {"sha": sha, "force": force})
 
 
-def plan_unsigned_chain(base_ref: str, head_sha: str) -> tuple[str, list[str]]:
-    """Return `(anchor_parent_sha, [unsigned_commits_oldest_to_newest])`."""
+def plan_unsigned_chain(base_ref: str, head_sha: str, bot_email: str | None = None) -> tuple[str, list[str]]:
+    """Return `(anchor_parent_sha, [unsigned_commits_oldest_to_newest])`.
+
+    With `bot_email` (the resolved agent's derived email), every unsigned commit must be authored by
+    exactly that bot, so one contributor's agent never re-authors another's commits. Without it
+    (legacy identity), any `[bot]` author is accepted."""
     rev_range = f"{base_ref}..{head_sha}"
     out = git("rev-list", "--reverse", rev_range)
     assert isinstance(out, str)
@@ -242,12 +261,57 @@ def plan_unsigned_chain(base_ref: str, head_sha: str) -> tuple[str, list[str]]:
     anchor = commit_parents(unsigned[0])[0]
     for c in unsigned:
         ae = commit_author_email(c)
+        if bot_email is not None and ae.lower() != bot_email.lower():
+            raise AgentPushError(
+                f"Refusing to sign commit {c[:8]} authored by {ae} as {bot_email}: only commits "
+                "authored by this repository's agent bot are published. Ask the commit's author to "
+                "re-sign it (humans) or push it themselves (other agents)."
+            )
         if "[bot]@" not in ae:
             raise AgentPushError(
                 f"Refusing to re-sign non-bot commit {c[:8]} (author {ae}) as bot. "
                 "Agents must commit with `git agent-commit`."
             )
     return anchor, unsigned
+
+
+def resolve_base_ref(remote: str, base: str) -> str:
+    """`<remote>/<branch>` for an explicit remote; otherwise the branch on the push remote, or on
+    `upstream` when the push remote lacks it or is behind it (fork clones)."""
+    remotes = set((try_git("remote") or "").split())
+    if "/" in base and base.split("/", 1)[0] in remotes:
+        explicit_remote, branch = base.split("/", 1)
+        subprocess.run(["git", "fetch", "--quiet", explicit_remote, branch], check=False, capture_output=True)
+        ref = base
+    else:
+        subprocess.run(["git", "fetch", "--quiet", remote, base], check=False, capture_output=True)
+        ref = f"{remote}/{base}"
+        if "upstream" in remotes and remote != "upstream":
+            subprocess.run(["git", "fetch", "--quiet", "upstream", base], check=False, capture_output=True)
+            up = f"upstream/{base}"
+            mine, theirs = try_git("rev-parse", "--verify", ref), try_git("rev-parse", "--verify", up)
+            if theirs and (not mine or (mine != theirs and try_git("merge-base", "--is-ancestor", ref, up) is not None)):
+                ref = up
+    if not try_git("rev-parse", "--verify", ref):
+        raise AgentPushError(f"Base ref '{ref}' not found; fetch it first or pass --base <remote>/<branch>.")
+    return ref
+
+
+def print_fork_pr_hint(remote: str, owner: str, branch: str, base: str) -> None:
+    """When pushing to a fork, show the command a human runs if the agent cannot open the PR."""
+    if remote == "upstream" or "upstream" not in set((try_git("remote") or "").split()):
+        return
+    try:
+        up_owner, up_repo = parse_github_owner_repo(git("remote", "get-url", "upstream"))  # type: ignore[arg-type]
+    except AgentPushError:
+        return
+    if up_owner.lower() == owner.lower():
+        return
+    base_branch = base.split("/", 1)[1] if "/" in base else base
+    print(
+        "This is a fork. If the agent cannot open the pull request upstream, the human runs:\n"
+        f"  gh pr create --repo {up_owner}/{up_repo} --base {base_branch} --head {owner}:{branch}"
+    )
 
 
 def build_remote_tree_for_commit(
@@ -296,9 +360,13 @@ def run(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(
         description="Push feature-branch bot commits and sign them on GitHub as the agent's GitHub App bot."
     )
-    ap.add_argument("remote", nargs="?", default="origin", help="Git remote (default: origin)")
+    ap.add_argument("remote", nargs="?", default=None,
+                    help="Git remote (default: the effective push remote: branch pushRemote, "
+                         "remote.pushDefault, then origin)")
     ap.add_argument("branch", nargs="?", help="Branch name (default: current checked-out branch)")
-    ap.add_argument("--base", default="main", help="Base branch on remote (default: main)")
+    ap.add_argument("--base", default="main",
+                    help="Base branch: <branch> (on the push remote, or `upstream` when that is ahead "
+                         "or the push remote lacks it) or an explicit <remote>/<branch> (default: main)")
     ap.add_argument(
         "-f",
         "--force",
@@ -321,19 +389,22 @@ def run(argv: list[str]) -> int:
     if branch in PROTECTED_BRANCHES:
         raise AgentPushError(f"Refusing to push to protected branch '{branch}' (open a PR from a feature branch).")
 
+    a.remote = push_remote(a.remote)
+    try:
+        bot = resolve_bot(remote=a.remote)
+    except IdentityError as exc:
+        raise AgentPushError(str(exc)) from None
+    if bot.legacy:
+        print(LEGACY_WARNING.replace("git agent:", "git-agent-push:"), file=sys.stderr)
     remote_url = git("remote", "get-url", a.remote)
     assert isinstance(remote_url, str)
     owner, repo = parse_github_owner_repo(remote_url)
     head_sha = git("rev-parse", "HEAD")
     assert isinstance(head_sha, str)
 
-    # Refresh base ref quietly so anchor detection is current.
-    subprocess.run(["git", "fetch", "--quiet", a.remote, a.base], check=False)
-    base_ref = f"{a.remote}/{a.base}"
-    if not try_git("rev-parse", "--verify", base_ref):
-        raise AgentPushError(f"Base ref '{base_ref}' not found; fetch {a.remote} first.")
+    base_ref = resolve_base_ref(a.remote, a.base)
 
-    token = get_app_token()
+    token = get_app_token(bot)
     gh = GitHubGitClient(owner, repo, token)
 
     remote_branch_oid = gh.get_branch_oid(branch)
@@ -345,7 +416,7 @@ def run(argv: list[str]) -> int:
                 f"expected {expected_tracking[:8]}. Fetch and rebase first."
             )
 
-    anchor_sha, unsigned = plan_unsigned_chain(base_ref, head_sha)
+    anchor_sha, unsigned = plan_unsigned_chain(base_ref, head_sha, None if bot.legacy else bot.email)
 
     if not unsigned:
         if remote_branch_oid == head_sha:
@@ -414,6 +485,7 @@ def run(argv: list[str]) -> int:
     git("update-ref", "-m", "git-agent-push: sync GitHub-signed bot commits", branch_ref, final_sha, head_sha)
     git("branch", f"--set-upstream-to={a.remote}/{branch}", branch)
     print(f"Pushed {len(unsigned)} GitHub-Verified bot commit(s) to {a.remote}/{branch} ({final_sha[:8]}).")
+    print_fork_pr_hint(a.remote, owner, branch, a.base)
     return 0
 
 
