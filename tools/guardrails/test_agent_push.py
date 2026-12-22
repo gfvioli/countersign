@@ -1,28 +1,24 @@
-import importlib.machinery
-import importlib.util
+import importlib
 import os
-import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 
 def _load_git_agent_push():
-    candidates = [
-        Path(__file__).resolve().parents[2] / "scripts" / "git-agent-push",
-        Path(shutil.which("git-agent-push") or ""),
-        Path.home() / ".local" / "bin" / "git-agent-push",
-    ]
-    script = next((p for p in candidates if p.is_file()), None)
-    if script is None:
+    """Import `countersign.git_agent_push`: the installed package when COUNTERSIGN_BIN_DIR is set
+    (check.sh runs this suite with the installed tool's interpreter), else this checkout's src/."""
+    if os.environ.get("COUNTERSIGN_BIN_DIR"):
+        return importlib.import_module("countersign.git_agent_push")  # must be installed
+    src = Path(__file__).resolve().parents[2] / "src"
+    if str(src) not in sys.path:
+        sys.path.insert(0, str(src))
+    try:
+        return importlib.import_module("countersign.git_agent_push")
+    except ImportError:
         return None
-    loader = importlib.machinery.SourceFileLoader("git_agent_push", str(script))
-    spec = importlib.util.spec_from_loader("git_agent_push", loader)
-    assert spec and spec.loader
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 gap = _load_git_agent_push()

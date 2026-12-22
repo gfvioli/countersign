@@ -130,6 +130,7 @@ Separate **architectural design** from **code execution** using a mandatory desi
 - `docs/adr/`: immutable Architecture Decision Records (`Proposed` → auto-`Accepted` on PR approval).
 - `docs/design/`: living subsystem design notes.
 - `docs/sessions/`: archived session logs and cross-session `## Handover` briefs.
+- `src/countersign/` + `pyproject.toml`: the `uv tool` package (`countersign`, `git-agent`, `git-agent-commit`, `git-agent-push` entry points); `tests/` holds its unit tests.
 - `scripts/check.sh`: canonical local verification entrypoint (format, lint, types, tests, policy checks).
 - `scripts/install-hooks.sh`: activates `.githooks/` (`commit-msg` DCO + Conventional Commits, `pre-push` `main` guard + signature check).
 - `tools/guardrails/workflow.py`: fail-closed workflow guardrail engine shared by Antigravity (`.agents/`), Claude Code (`.claude/`), and `pi` (`.pi/`).

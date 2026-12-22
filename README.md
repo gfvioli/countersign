@@ -6,17 +6,34 @@ Evergreen AI-agent workflow skeleton (`AGENTS.md`, `CLAUDE.md`, 3-tier docs/ADR/
 
 ---
 
+## Install
+
+countersign is a Python package (3.11+, no runtime dependencies) installed as a [`uv` tool](https://docs.astral.sh/uv/concepts/tools/):
+
+```sh
+uv tool install git+https://github.com/gfvioli/countersign            # or @<tag> to pin a release
+uv tool install --reinstall git+https://github.com/gfvioli/countersign@<tag>   # upgrade / switch version
+```
+
+This puts four commands on your `PATH` (`~/.local/bin` by default):
+
+| Command | Purpose |
+| --- | --- |
+| `countersign` | The CLI (`--version`, `--help`; subcommands arrive wave by wave, see `docs/design/0006-cli-and-tui.md`) |
+| `git-agent` (`git agent …`) | Commit, rebase, cherry-pick, revert, merge, pull or am as the agent's bot, never signing as you |
+| `git-agent-commit` | Alias for `git agent commit` |
+| `git-agent-push` (`git agent-push`) | Push agent commits so GitHub signs them as the bot (`Verified`) |
+
+If you previously symlinked `scripts/git-agent*` into `~/.local/bin`, remove those links before installing (`uv tool install` will not overwrite files it does not own). The `scripts/git-agent*` files remain as source-checkout shims.
+
 ## 1. Importing into a new or existing repo (no shared git history)
 
 ### Option A — One-command `git scaffold` (installed in `~/.local/bin`)
 
-Global Git subcommands symlinked into `~/.local/bin`:
+The remaining helpers are still symlinked from a checkout until `countersign adopt` and `countersign identity add human` replace them (waves 2–3):
 
 ```sh
 ln -sf ~/code/mine/countersign/scripts/git-scaffold      ~/.local/bin/git-scaffold
-ln -sf ~/code/mine/countersign/scripts/git-agent         ~/.local/bin/git-agent
-ln -sf ~/code/mine/countersign/scripts/git-agent-commit  ~/.local/bin/git-agent-commit
-ln -sf ~/code/mine/countersign/scripts/git-agent-push    ~/.local/bin/git-agent-push
 ln -sf ~/code/mine/countersign/scripts/git-setup-signing ~/.local/bin/git-setup-signing
 ```
 

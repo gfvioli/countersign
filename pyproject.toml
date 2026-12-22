@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "countersign"
+dynamic = ["version"]
+description = "Verified, human-countersigned AI agent workflows for GitHub repositories."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+# Core modules are standard-library only (ADR 0003, design 0003).
+dependencies = []
+classifiers = [
+  "Environment :: Console",
+  "Programming Language :: Python :: 3",
+  "Topic :: Software Development :: Version Control :: Git",
+]
+
+[project.urls]
+Repository = "https://github.com/gfvioli/countersign"
+
+[project.scripts]
+countersign = "countersign.cli:main"
+git-agent = "countersign.git_agent:main"
+git-agent-commit = "countersign.git_agent:main_commit"
+git-agent-push = "countersign.git_agent_push:main"
+
+[tool.hatch.version]
+path = "src/countersign/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/countersign"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src/countersign", "LICENSE", "README.md", "pyproject.toml"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "EXE", "PLW1510"]
+ignore = ["E501"]  # line length is left to the formatter
