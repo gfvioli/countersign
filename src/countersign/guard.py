@@ -20,6 +20,9 @@ It checks every agent tool call against the hard boundaries in AGENTS.md:
   - no-guard-tampering (R11): the live guard, the harness adapters, git hooks, countersign's user
                              config/state and its installation are never written by an agent.
   - no-adr-manual-accept:    ADRs and amendments start Proposed; adr-accept.yml marks them Accepted.
+  - project-engine:          every `[guard] extra_engines` entry in `.countersign.toml` must also
+                             allow the call (`check-tool` protocol); `[guard] locked_paths` are
+                             write-protected like the adapters.
 
 Protection never depends on configuration being present or intact: the fixed roots are built in,
 and configuration (`~/.config/countersign/config.toml`, the repository's `.countersign.toml`, legacy
@@ -376,6 +379,8 @@ FIXED_SELF_ROOTS = (
 )
 # Repository paths that are always live enforcement: harness adapters and git hooks (R11).
 REPO_ADAPTER_DIRS = (".agents", ".claude", ".pi", ".githooks")
+REPO_POLICY_FILE = ".countersign.toml"
+ENGINE_TIMEOUT = 10  # seconds per project engine
 
 _BOUNDARY = r"(?=$|[/\s'\"`):;&|<>,\]}])"
 _PATH_KEYS = ("Path", "file_path", "path", "TargetFile", "notebook_path")
@@ -401,6 +406,7 @@ class Context:
     repo_root: str | None = None
     secret_paths: tuple[str, ...] = ()  # absolute; never read or written
     write_paths: tuple[str, ...] = ()  # absolute; never written
+    engines: tuple[str, ...] = ()  # absolute; project engines dispatched after the built-in rules
     notes: tuple[str, ...] = field(default=())
 
 
@@ -504,6 +510,7 @@ def build_context(cwd: str | None = None, home: str | None = None) -> Context:
 
     secret = [os.path.join(home, rel) for rel in FIXED_SECRET_ROOTS]
     write = [os.path.join(home, rel) for rel in FIXED_SELF_ROOTS]
+    engines: list[str] = []
 
     user_cfg = _read_toml(Path(home, ".config", "countersign", "config.toml"))
     secret += [_norm(p, home, home) for p in _string_list(user_cfg.get("guard"), "extra_protected_paths")]
@@ -511,10 +518,15 @@ def build_context(cwd: str | None = None, home: str | None = None) -> Context:
 
     if repo_root:
         write += [os.path.join(repo_root, d) for d in REPO_ADAPTER_DIRS]
-        repo_cfg = _read_toml(Path(repo_root, ".countersign.toml"))
+        # The repository policy file: it lists the engines and locked paths below, so an agent
+        # that could edit it could drop them (design 0004 R11).
+        write.append(os.path.join(repo_root, REPO_POLICY_FILE))
+        repo_cfg = _read_toml(Path(repo_root, REPO_POLICY_FILE))
         guard_cfg = repo_cfg.get("guard")
         secret += [_norm(p, repo_root, home) for p in _string_list(guard_cfg, "extra_protected_paths")]
-        write += [_norm(p, repo_root, home) for p in _string_list(guard_cfg, "extra_engines")]
+        engines = [_norm(p, repo_root, home) for p in _string_list(guard_cfg, "extra_engines")]
+        write += engines
+        write += [_norm(p, repo_root, home) for p in _string_list(guard_cfg, "locked_paths")]
         live = live_engine_dir()
         if live == repo_root or live.startswith(repo_root + os.sep):
             # A vendored guard inside the repository is the live guard (adopting repositories).
@@ -529,6 +541,7 @@ def build_context(cwd: str | None = None, home: str | None = None) -> Context:
         repo_root=repo_root,
         secret_paths=tuple(dict.fromkeys(secret)),
         write_paths=tuple(dict.fromkeys(write)),
+        engines=tuple(dict.fromkeys(engines)),
         notes=tuple(notes),
     )
 
@@ -756,11 +769,37 @@ def format_violations(hits: list[Violation], where: str) -> str:
     return "\n".join(lines)
 
 
+def run_engines(tool: str, args: dict, ctx: Context) -> list[Violation]:
+    """Dispatch the call to every `[guard] extra_engines` entry (`check-tool` protocol: normalized
+    JSON on stdin; exit 0 allows, anything else blocks with stderr as the reason). A missing,
+    crashing or hanging engine blocks: project rules fail closed like the built-in ones."""
+    payload = json.dumps({"tool": tool, "input": args, "cwd": ctx.cwd})
+    for engine in ctx.engines:
+        name = os.path.relpath(engine, ctx.repo_root) if ctx.repo_root else engine
+        if not os.path.isfile(engine):
+            return [Violation("project-engine", f"guard engine {name} is missing (failing closed).", name)]
+        cmd = [sys.executable, engine, "check-tool"] if engine.endswith(".py") else [engine, "check-tool"]
+        try:
+            res = subprocess.run(cmd, input=payload, capture_output=True, text=True, timeout=ENGINE_TIMEOUT,
+                                 cwd=ctx.repo_root or ctx.cwd, check=False)
+        except (OSError, subprocess.SubprocessError) as exc:
+            return [Violation("project-engine", f"guard engine {name} could not run: {exc!r} (failing closed).", name)]
+        if res.returncode != 0:
+            reason = res.stderr.strip() or f"exit {res.returncode}"
+            return [Violation("project-engine", f"{name}: {reason}", name)]
+    return []
+
+
+def evaluate_with_engines(tool: str, args: dict, ctx: Context) -> list[Violation]:
+    """The built-in rules, then (only if they allow the call) the project engines."""
+    return evaluate_tool_call(tool, args, ctx) or run_engines(tool, args, ctx)
+
+
 def _check_payload(tool: str, args: object, cwd: object) -> int:
     if not isinstance(args, dict):
         args = {}
     ctx = build_context(cwd if isinstance(cwd, str) and cwd else None)
-    hits = evaluate_tool_call(tool, args, ctx)
+    hits = evaluate_with_engines(tool, args, ctx)
     if hits:
         print(format_violations(hits, f"tool call: {tool}"), file=sys.stderr)
         return BLOCK
@@ -790,7 +829,7 @@ def cmd_antigravity_hook(raw: str) -> int:
         if not isinstance(args, dict):
             args = {}
         cwd = payload.get("cwd")
-        hits = evaluate_tool_call(tool, args, build_context(cwd if isinstance(cwd, str) and cwd else None))
+        hits = evaluate_with_engines(tool, args, build_context(cwd if isinstance(cwd, str) and cwd else None))
         out = {"decision": "deny", "reason": format_violations(hits, f"tool call: {tool}")} if hits else {}
     except Exception as exc:  # noqa: BLE001 - fail closed
         out = {"decision": "deny", "reason": f"countersign guard engine error: {exc!r} (failing closed)"}
@@ -823,6 +862,10 @@ def _print_paths() -> None:
     print("never written:")
     for p in ctx.write_paths:
         print(f"  {p}")
+    if ctx.engines:
+        print("project engines:")
+        for p in ctx.engines:
+            print(f"  {p}")
     for note in ctx.notes:
         print(note)
 
