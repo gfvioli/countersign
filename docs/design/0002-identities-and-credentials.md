@@ -25,7 +25,7 @@ Out of scope: identities on forges other than GitHub, and storing private keys i
 | `~/.config/countersign/git/human.gitconfig` | Human signing settings (`gpg.format=ssh`, `user.signingkey`, `commit.gpgsign=true`, `tag.gpgsign=true`), pulled in by one `[include]` line in the global git config | `0644` | read; never write (guard) |
 | `~/.local/state/countersign/` | Audit log and signed override files ([0005](0005-human-presence-and-overrides.md)) | dir `0700`, files `0600` | read/revoke overrides; never write directly (guard) |
 
-The guard protects the **fixed credential roots** (`~/.config/countersign/credentials/`, `~/.cache/countersign/tokens/`, `~/.ssh/`, `~/.config/gh/`, and `~/.git-credentials`) against both reads and writes **without reading the config**, scanning every string value in non-shell tool arguments as well as shell commands. It also write-protects `~/.config/countersign/`, `~/.local/state/countersign/`, and the `uv tool` installation paths (`~/.local/share/uv/tools/countersign`, `~/.local/bin/{countersign,git-agent,git-agent-push}`). A tampered config therefore cannot remove protection. The config may only *add* protected paths (`[guard] extra_protected_paths`). This is how the legacy directories (`~/.config/*piagent*`) stay protected until they are migrated.
+The guard protects the **fixed credential roots** (`~/.config/countersign/credentials/`, `~/.cache/countersign/tokens/`, `~/.ssh/`, `~/.config/gh/`, and `~/.git-credentials`) against both reads and writes **without reading the config**, scanning every string value in non-shell tool arguments as well as shell commands. It also write-protects `~/.config/countersign/`, `~/.local/state/countersign/`, and the `uv tool` installation paths (`~/.local/share/uv/tools/countersign`, `~/.local/bin/{countersign,git-agent,git-agent-push}`). A tampered config therefore cannot remove protection. The config may only *add* protected paths (`[guard] extra_protected_paths`). Pre-countersign App credentials directories stay protected until `identity import` migrates them: the guard adds every `agent.<owner>.appdir` from the global git config (the legacy `gh-app-token` setup) to the protected paths.
 
 Secret and token files (`private-key.pem`, cached tokens) are always created with `O_CREAT | O_EXCL` at mode `0600` inside a `0700` directory before writing bytes—never written under default `umask` and `chmod`ded after.
 
@@ -35,29 +35,29 @@ Secret and token files (`private-key.pem`, cached tokens) are always created wit
 version = 1
 
 [human]
-github_login = "gfvioli"
-name = "Gian Violi"
-email = "96206151+gfvioli@users.noreply.github.com"
+github_login = "alice"
+name = "Alice Example"
+email = "1000002+alice@users.noreply.github.com"
 signing_key = "~/.ssh/id_ed25519_signing.pub"   # private key next to it, passphrase-protected
 
 [[agent]]
 name = "personal"                  # local handle, also the credentials directory name
-app_owner = "gfvioli"              # account that owns the App (user or organization)
-app_id = 6326144
-app_slug = "gfvioli-personal-piagent"
-bot_user_id = 371839544            # looked up once, at `identity add`
-scopes = ["gfvioli/*"]
+app_owner = "alice"                # account that owns the App (user or organization)
+app_id = 1000003
+app_slug = "alice-agent"
+bot_user_id = 1000004              # looked up once, at `identity add`
+scopes = ["alice/*"]
 
 [[agent]]
-name = "guarapiche"
-app_owner = "guarapiche-labs"
+name = "acme"
+app_owner = "acme"
 app_id = 0                         # filled in by `identity add` / `identity import`
-app_slug = "gfvioli-piagent"
-bot_user_id = 370413297
-scopes = ["guarapiche-labs/ledge-rs"]
+app_slug = "acme-alice-agent"
+bot_user_id = 1000005
+scopes = ["acme/widgets"]
 
 [guard]
-extra_protected_paths = ["~/.config/gfvioli-piagent", "~/.config/gfvioli-personal-piagent"]
+extra_protected_paths = ["~/.config/alice-agent-legacy"]   # pre-countersign credentials, until migrated
 ```
 
 - The git identity is derived, never typed:

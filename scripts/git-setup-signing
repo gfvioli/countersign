@@ -1,12 +1,20 @@
 #!/bin/sh
 # Interactive human-only SSH commit-signing setup.
 # Run personally in your terminal (`git setup-signing`) so your passphrase never touches an AI agent.
+# Superseded by `countersign identity add human` (wave 2, #12).
 set -eu
 
 KEY="$HOME/.ssh/id_ed25519_signing"
 ALLOWED="$HOME/.ssh/allowed_signers"
 LOCAL_GITCFG="$HOME/.gitconfig.local"
-EMAIL="$(git config --global user.email || echo '96206151+gfvioli@users.noreply.github.com')"
+EMAIL="$(git config --global user.email || true)"
+NAME="$(git config --global user.name || true)"
+if [ -z "$EMAIL" ] || [ -z "$NAME" ]; then
+  echo "git setup-signing: set your identity first:" >&2
+  echo "  git config --global user.name  'Your Name'" >&2
+  echo "  git config --global user.email '<id>+<login>@users.noreply.github.com'" >&2
+  exit 1
+fi
 
 mkdir -p "$HOME/.ssh"
 chmod 700 "$HOME/.ssh"
@@ -14,7 +22,7 @@ chmod 700 "$HOME/.ssh"
 if [ ! -f "$KEY" ]; then
   echo "==> Generating human-only SSH signing key at $KEY"
   echo "    IMPORTANT: Enter a strong non-empty passphrase so agents can NEVER sign commits as you."
-  ssh-keygen -t ed25519 -a 100 -C "Gian Violi (human-only signing key)" -f "$KEY"
+  ssh-keygen -t ed25519 -a 100 -C "$NAME (human-only signing key)" -f "$KEY"
 fi
 
 # Verify the key is actually encrypted with a non-empty passphrase.
@@ -56,11 +64,10 @@ echo ""
 echo "==> Next steps on GitHub:"
 echo "  1. Upload this public key as a GitHub **Signing Key**:"
 echo "       gh auth refresh -h github.com -s admin:ssh_signing_key && \\"
-echo "       gh ssh-key add ${KEY}.pub --type signing --title \"gfvioli-human-signing-$(hostname -s)\""
+echo "       gh ssh-key add ${KEY}.pub --type signing --title \"human-signing-$(hostname -s)\""
 echo "     (or paste into https://github.com/settings/ssh/new with Key type = 'Signing Key'):"
 echo "       $PUB"
-echo "  2. Revoke the old passwordless 'ledge-rs agent signing key' on https://github.com/settings/keys"
-echo "     and remove its repo-local override in ledge-rs:"
-echo "       git -C ~/code/mine/ledge-rs config --local --unset user.signingkey"
+echo "  2. Remove any older, passwordless signing keys from https://github.com/settings/keys"
+echo "     and any repo-local user.signingkey overrides that still point at them."
 echo "  3. Tip: Do NOT add $KEY to ssh-agent without confirmation; if you ever use ssh-agent,"
 echo "     load it with \`ssh-add -c $KEY\` so every signature requires explicit confirmation."

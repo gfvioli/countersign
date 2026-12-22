@@ -11,14 +11,16 @@ import tempfile
 import unittest
 from pathlib import Path
 
-# Commands under test: the packaged entry points when COUNTERSIGN_BIN_DIR is set (check.sh installs
-# the package into a scratch tool directory), otherwise the source-checkout shims in scripts/.
-_SCRIPTS = Path(os.environ.get("COUNTERSIGN_BIN_DIR") or Path(__file__).resolve().parents[2] / "scripts")
+# Commands under test: the packaged entry points. check.sh installs the package into a scratch tool
+# directory and runs this suite with COUNTERSIGN_BIN_DIR pointing at it; plain runs skip it.
+_BIN = os.environ.get("COUNTERSIGN_BIN_DIR", "")
+_SCRIPTS = Path(_BIN)
 BOT_EMAIL = "1000001+example-agent[bot]@users.noreply.github.com"
 HUMAN_EMAIL = "human@example.com"
 
 
 @unittest.skipUnless(shutil.which("git"), "git not installed")
+@unittest.skipUnless(_BIN, "needs the installed commands (COUNTERSIGN_BIN_DIR, set by scripts/check.sh)")
 class GitAgentTests(unittest.TestCase):
     def setUp(self) -> None:
         self.tmp = Path(tempfile.mkdtemp())
@@ -200,6 +202,25 @@ class GitAgentTests(unittest.TestCase):
             res = self.agent(sub, check=False)
             self.assertEqual(res.returncode, 2, sub)
         self.assertEqual(self.agent(check=False).returncode, 2)
+
+    def test_refuses_without_an_agent_identity_instead_of_guessing(self) -> None:
+        for key in ("AGENT_GIT_NAME", "AGENT_GIT_EMAIL"):
+            del self.env[key]
+        (self.repo / "f").write_text("f")
+        self.git("add", "f")
+        res = self.agent("commit", "-m", "feat: f", check=False)
+        self.assertEqual(res.returncode, 2)
+        self.assertIn("no agent identity is configured", res.stderr)
+        self.assertNotEqual(self.git("rev-parse", "--verify", "HEAD", check=False).returncode, 0)
+
+    def test_per_owner_git_config_identity(self) -> None:
+        for key in ("AGENT_GIT_NAME", "AGENT_GIT_EMAIL"):
+            del self.env[key]
+        self.git("remote", "add", "origin", "git@github.com:Acme/widgets.git")
+        self.git("config", "agent.acme.name", "example-agent[bot]")
+        self.git("config", "agent.acme.email", BOT_EMAIL)
+        self.agent_commit("g")
+        self.assert_bot_unsigned("HEAD")
 
 
 if __name__ == "__main__":

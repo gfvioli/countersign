@@ -2,12 +2,14 @@
 # Import the evergreen agent workflow skeleton into a new or existing repository
 # WITHOUT tracking countersign's git history.
 #
-# Symlink into PATH (`ln -sf ~/code/mine/countersign/scripts/git-scaffold ~/.local/bin/git-scaffold`)
+# Symlink into PATH (`ln -sf <countersign checkout>/scripts/git-scaffold ~/.local/bin/git-scaffold`)
 # to invoke anywhere as:
 #   git scaffold [target-dir] [--force]
+# Superseded by `countersign adopt` (wave 3, #16).
 set -eu
 
-SKELETON_REPO="${SKELETON_REPO:-$HOME/code/mine/countersign}"
+# The countersign checkout this script lives in, unless SKELETON_REPO says otherwise.
+SKELETON_REPO="${SKELETON_REPO:-$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)}"
 FORCE=0
 TARGET="."
 

@@ -14,7 +14,7 @@ Never overwrite an accepted ADR's body or reset its `Accepted (...)` status back
 
 One file per decision: `NNNN-short-title.md` (copy [`0000-template.md`](0000-template.md)), numbered sequentially (`0001`, `0002`, …) and never renumbered. Status is one of **Proposed**, **Accepted**, **Superseded by NNNN**, or **Rejected**.
 
-Write new ADRs as `- **Status:** Proposed`, with a matching `Proposed` row in the table below. **Never mark them accepted by hand:** when an approver (repository variable `ADR_APPROVERS`, default `gfvioli`) approves or merges the pull request, [`.github/workflows/adr-accept.yml`](../../.github/workflows/adr-accept.yml) changes `Proposed` to `Accepted (date, approver; #PR)`, updates this table, and creates a GitHub-signed commit via GraphQL.
+Write new ADRs as `- **Status:** Proposed`, with a matching `Proposed` row in the table below. **Never mark them accepted by hand:** when an approver (repository variable `ADR_APPROVERS`, comma-separated logins, no default) approves the pull request, [`.github/workflows/adr-accept.yml`](../../.github/workflows/adr-accept.yml) changes `Proposed` to `Accepted (date, approver; #PR)`, updates this table, and creates a GitHub-signed commit via GraphQL on the PR branch. That commit dismisses the approval, so an ADR pull request needs **two approvals**: approve, wait for the status commit, approve again, then merge.
 
 | # | Decision | Status |
 | --- | --- | --- |

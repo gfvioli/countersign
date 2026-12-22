@@ -12,7 +12,7 @@ def _load_git_agent_push():
     (check.sh runs this suite with the installed tool's interpreter), else this checkout's src/."""
     if os.environ.get("COUNTERSIGN_BIN_DIR"):
         return importlib.import_module("countersign.git_agent_push")  # must be installed
-    src = Path(__file__).resolve().parents[2] / "src"
+    src = Path(__file__).resolve().parents[1] / "src"
     if str(src) not in sys.path:
         sys.path.insert(0, str(src))
     try:
@@ -88,8 +88,8 @@ class FakeGitHubClient:
 class GitAgentPushTests(unittest.TestCase):
     def test_parses_https_and_ssh_github_remotes(self) -> None:
         self.assertEqual(
-            gap.parse_github_owner_repo("https://github.com/guarapiche-labs/ledge-rs.git"),
-            ("guarapiche-labs", "ledge-rs"),
+            gap.parse_github_owner_repo("https://github.com/Acme-Labs/widgets.git"),
+            ("Acme-Labs", "widgets"),
         )
         self.assertEqual(
             gap.parse_github_owner_repo("git@github.com:acme/widgets.git"),

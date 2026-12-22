@@ -1,11 +1,11 @@
 """Push agent branch commits to GitHub as GitHub-App-signed ('Verified') commits.
 
 Why this exists:
-  GitHub Apps (`gfvioli-piagent[bot]`) cannot upload SSH signing keys, and agents must NEVER
+  GitHub Apps (`<app-slug>[bot]`) cannot upload SSH signing keys, and agents must NEVER
   use the human maintainer's SSH signing key. However, when a GitHub App creates commits via
   GitHub's Git Database REST API (`POST /repos/{owner}/{repo}/git/commits`) with `author` and
   `committer` omitted, GitHub cryptographically signs every commit on behalf of the App
-  (`gfvioli-piagent[bot]`) and marks it `Verified` on GitHub—with zero human passphrase prompts
+  (`<app-slug>[bot]`) and marks it `Verified` on GitHub—with zero human passphrase prompts
   and zero extra GitHub Enterprise seats.
 
 How it works:
@@ -201,7 +201,7 @@ class GitHubGitClient:
 
     def create_signed_bot_commit(self, message: str, tree_sha: str, parents: list[str]) -> str:
         # Omitting `author` and `committer` instructs GitHub to attribute and cryptographically
-        # sign the commit as the authenticated GitHub App (`gfvioli-piagent[bot]`).
+        # sign the commit as the authenticated GitHub App (`<app-slug>[bot]`).
         _, data = self.request(
             "POST",
             "/git/commits",
@@ -294,7 +294,7 @@ def build_remote_tree_for_commit(
 
 def run(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(
-        description="Push feature-branch bot commits and sign them on GitHub as gfvioli-piagent[bot]."
+        description="Push feature-branch bot commits and sign them on GitHub as the agent's GitHub App bot."
     )
     ap.add_argument("remote", nargs="?", default="origin", help="Git remote (default: origin)")
     ap.add_argument("branch", nargs="?", help="Branch name (default: current checked-out branch)")

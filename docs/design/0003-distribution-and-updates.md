@@ -64,12 +64,12 @@ modules = ["core", "adr", "ci", "harness:claude", "harness:pi", "harness:antigra
 ejected = []                               # managed paths explicitly owned by the project (`countersign eject`)
 
 [project]
-name = "ledge-rs"
+name = "widgets"
 default_branch = "main"
-maintainers = ["gfvioli"]                  # merge authority, CODEOWNERS, ADR approvers
+maintainers = ["alice"]                    # merge authority, CODEOWNERS, ADR approvers
 
 [agents]
-accepted_bots = ["gfvioli-piagent[bot]"]   # agent authors the CI policy accepts on PRs (0004)
+accepted_bots = ["alice-agent[bot]"]       # agent authors the CI policy accepts on PRs (0004)
 
 [guard]
 engine = "vendored"                       # "installed" only for countersign itself (0004, "R11: which guard is live")

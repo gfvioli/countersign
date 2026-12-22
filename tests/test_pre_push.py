@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-HOOK = Path(__file__).resolve().parents[2] / ".githooks" / "pre-push"
+HOOK = Path(__file__).resolve().parents[1] / ".githooks" / "pre-push"
 ZERO = "0" * 40
 BOT = ("example-agent[bot]", "1000001+example-agent[bot]@users.noreply.github.com")
 HUMAN = ("Human", "human@example.com")
