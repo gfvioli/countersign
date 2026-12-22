@@ -78,6 +78,20 @@ class ConfigTests(unittest.TestCase):
             with self.assertRaises(ConfigError):
                 config.load_config(paths)
 
+    def test_save_round_trips_and_writes_privately(self) -> None:
+        original = parse_config({
+            "version": 1,
+            "human": {"github_login": "alice", "name": 'Al\u00efce "Q" Example', "email": "a@example.com",
+                      "signing_key": "/k/id.pub"},
+            "agent": [AGENT, {**AGENT, "name": "ci", "app_slug": "alice-ci", "scopes": ["alice/widgets", "alice/*"]}],
+        })
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = config.default_paths({"HOME": tmp})
+            config.save_config(original, paths)
+            self.assertEqual(config.load_config(paths), original)
+            self.assertEqual(stat.S_IMODE(paths.config_file.stat().st_mode), 0o600)
+            self.assertEqual([p.name for p in paths.config_dir.iterdir()], ["config.toml"])  # no temp files
+
     def test_xdg_overrides(self) -> None:
         p = config.default_paths({"HOME": "/h", "XDG_CONFIG_HOME": "/c", "XDG_CACHE_HOME": "/k"})
         self.assertEqual(p.config_file, Path("/c/countersign/config.toml"))

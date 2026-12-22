@@ -36,6 +36,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     identity = sub.add_parser("identity", help="agent and human identities")
     isub = identity.add_subparsers(dest="identity_command", metavar="<subcommand>")
+    add = isub.add_parser("add", help="add an identity (human-only)")
+    asub = add.add_subparsers(dest="kind", metavar="<human|agent>")
+    add_human = asub.add_parser(
+        "human",
+        help="your signing key, GitHub registration and the presence trust anchor",
+        description="Finds or creates your passphrase-protected SSH signing key, registers it on GitHub "
+        "with your gh login, and writes the presence trust anchor, [human] in config.toml and git's "
+        "signing settings. Human-only: needs your terminal and passphrase.",
+    )
+    add_human.add_argument("--key", metavar="PATH", help="private key to use (default: the configured key, "
+                           "git's user.signingkey, or ~/.ssh/id_ed25519_signing; created if none exists)")
+    add_human.add_argument("--rotate", action="store_true",
+                           help="replace the trusted key (proved with the current key first)")
     ls = isub.add_parser("list", help="identities, scopes, App installations and mismatches")
     ls.add_argument("--json", action="store_true", help="machine-readable output")
     ls.add_argument("--offline", action="store_true", help="skip the GitHub lookups of installations")
@@ -124,6 +137,28 @@ def cmd_presence_check(args: argparse.Namespace) -> int:
     if proof is None:
         return code
     print(f"presence proved: {proof.principal}, key {proof.fingerprint}, challenge {proof.challenge_sha256[:16]}")
+    return EXIT_OK
+
+
+def cmd_identity_add_human(args: argparse.Namespace) -> int:
+    from countersign import config, human, presence
+
+    try:
+        result = human.add_human(config.default_paths(), args.key, args.rotate)
+    except KeyboardInterrupt:
+        _err("identity add human: cancelled")
+        return EXIT_POLICY
+    except presence.PresenceError as exc:
+        _err(f"identity add human: {exc}")
+        return EXIT_POLICY
+    except (config.ConfigError, presence.PresenceSetupError, human.HumanSetupError) as exc:
+        _err(f"identity add human: {exc}")
+        return EXIT_ERROR
+    print(f"human identity: {result.login} <{result.email}>, key {result.key}.pub")
+    print("  " + ("trust anchor created" if result.bootstrapped else
+                  "trust anchor rotated" if result.rotated else "trust anchor unchanged"))
+    print("  " + ("registered on GitHub as a signing key" if result.registered_now else "already a GitHub signing key"))
+    print("  git signs your commits and tags with it (included from your global git config)")
     return EXIT_OK
 
 
@@ -275,6 +310,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "identity":
         if args.identity_command == "list":
             return cmd_identity_list(args)
+        if args.identity_command == "add":
+            if args.kind == "human":
+                return cmd_identity_add_human(args)
+            parser.parse_args(["identity", "add", "--help"])
         parser.parse_args(["identity", "--help"])
     parser.print_help()
     return EXIT_OK if not args_list else EXIT_USAGE

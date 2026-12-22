@@ -19,7 +19,7 @@ This puts four commands on your `PATH` (`~/.local/bin` by default):
 
 | Command | Purpose |
 | --- | --- |
-| `countersign` | The CLI: `identity list`, `token`, `exec`, `presence check`, `guard` so far; the rest arrive wave by wave (`docs/design/0006-cli-and-tui.md`) |
+| `countersign` | The CLI: `identity add human`, `identity list`, `token`, `exec`, `presence check`, `guard` so far; the rest arrive wave by wave (`docs/design/0006-cli-and-tui.md`) |
 | `git-agent` (`git agent …`) | Commit, rebase, cherry-pick, revert, merge, pull or am as the agent's bot, never signing as you |
 | `git-agent-commit` | Alias for `git agent commit` |
 | `git-agent-push` (`git agent-push`) | Push agent commits so GitHub signs them as the bot (`Verified`) |
@@ -30,17 +30,23 @@ If you previously symlinked `scripts/git-agent*` into `~/.local/bin`, remove tho
 
 ### Option A — One-command `git scaffold` (installed in `~/.local/bin`)
 
-The remaining helpers are still symlinked from a checkout until `countersign adopt` and `countersign identity add human` replace them (waves 2–3):
+`git scaffold` is still symlinked from a checkout until `countersign adopt` replaces it (wave 3):
 
 ```sh
-ln -sf <countersign checkout>/scripts/git-scaffold      ~/.local/bin/git-scaffold
-ln -sf <countersign checkout>/scripts/git-setup-signing ~/.local/bin/git-setup-signing
+ln -sf <countersign checkout>/scripts/git-scaffold ~/.local/bin/git-scaffold
+```
+
+Set up your own signing identity once per machine, in your terminal (agents can't run it):
+
+```sh
+countersign identity add human     # signing key, GitHub registration, presence trust anchor, git signing
+countersign presence check         # optional self-test
 ```
 
 - `git scaffold [--force]` — imports/updates workflow files in any new or existing repo and enables `.githooks`.
 - `git agent <commit|rebase|cherry-pick|revert|merge|pull|am> ...` — runs any commit-creating git command as the agent's bot: the identity in `~/.config/countersign/config.toml` whose scope covers the repository of the push remote (`countersign identity list` shows them). Until `countersign identity import` migrates a machine, and only while no config exists, the legacy `agent.<owner>.name` / `agent.<owner>.email` git settings are used. It never guesses. Feature branches stay linear (`merge --ff-only`, `pull --rebase`).
 - `git agent-push [--force-with-lease]` — pushes feature-branch bot commits via GitHub's Git Database API using `gh-app-token`, so **GitHub cryptographically signs every commit on behalf of the agent's App bot (`Verified`)** with zero prompts to you.
-- `git setup-signing` — interactive human-only setup that generates a passphrase-protected `~/.ssh/id_ed25519_signing` key, updates `~/.ssh/allowed_signers`, and enables SSH signing in `~/.gitconfig.local`.
+- `countersign identity add human` — human-only: finds or creates a passphrase-protected `~/.ssh/id_ed25519_signing` key, registers it on GitHub as a signing key with your `gh` login, writes the presence trust anchor and `[human]` config, and enables SSH signing through `~/.config/countersign/git/human.gitconfig`. `--rotate` replaces the key, proved with the current one. (`scripts/git-setup-signing` is the deprecated predecessor.)
 
 ### Option B — Pure Git commands (what `git scaffold` does under the hood)
 
