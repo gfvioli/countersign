@@ -101,6 +101,25 @@ def build_parser() -> argparse.ArgumentParser:
         "signs a challenge at this terminal, verified against the trust anchor. Human-only.",
     )
 
+    ad = sub.add_parser(
+        "adopt",
+        help="write countersign's managed files, .countersign.toml and the lock into this repository",
+        description="Plans every managed file, block and hook entry against the working tree. Files that "
+        "exist and differ are conflicts: nothing is written until each is resolved with --adopt-existing "
+        "(keep yours, recorded as ejected) or --overwrite.",
+    )
+    ad.add_argument("--name", help="project name (default: the directory name)")
+    ad.add_argument("--maintainer", action="append", default=[], metavar="LOGIN",
+                    help="human maintainer (default: your human identity); repeatable")
+    ad.add_argument("--accepted-bot", action="append", default=[], metavar="SLUG[bot]",
+                    help="agent bot accepted on PRs (default: this repository's agent identity); repeatable")
+    ad.add_argument("--engine", choices=("vendored", "installed"), default="vendored",
+                    help="which guard the harness adapters run (installed: countersign itself only)")
+    ad.add_argument("--modules", help="comma-separated modules (default: all)")
+    ad.add_argument("--adopt-existing", action="store_true", help="keep conflicting files and eject them")
+    ad.add_argument("--overwrite", action="store_true", help="replace conflicting content with countersign's")
+    ad.add_argument("--dry-run", action="store_true", help="show the plan, write nothing")
+
     doc = sub.add_parser("doctor", help="check tools, identities, keys, App installations and this repository")
     doc.add_argument("--identity", metavar="AGENT", help="check only this agent identity")
     doc.add_argument("--json", action="store_true", help="machine-readable output")
@@ -303,6 +322,38 @@ def cmd_identity_import(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_adopt(args: argparse.Namespace) -> int:
+    from countersign import adopt
+
+    try:
+        root = adopt.repo_root()
+        modules = [m.strip() for m in args.modules.split(",")] if args.modules else None
+        project, exists = adopt.load_or_default(root, args.name, args.maintainer, args.accepted_bot, args.engine, modules)
+        plan = adopt.resolve_conflicts(adopt.plan(root, project, exists), args.adopt_existing, args.overwrite)
+    except adopt.AdoptError as exc:
+        _err(f"adopt: {exc}")
+        return EXIT_ERROR
+    except Exception as exc:  # noqa: BLE001 - TemplateError and friends: report, write nothing
+        _err(f"adopt: {exc}")
+        return EXIT_ERROR
+    for a in plan.actions:
+        if a.status not in ("unchanged", "keep"):
+            print(f"  {a.status:9} {a.entry.path}" + (f"  ({a.detail})" if a.detail else ""))
+    if plan.project.ejected:
+        print(f"  ejected   {', '.join(plan.project.ejected)}")
+    if plan.conflicts:
+        _err("adopt: conflicts, nothing written. Re-run with --adopt-existing (keep yours) or --overwrite, "
+             "or edit the files first.")
+        return EXIT_POLICY
+    if args.dry_run:
+        print("dry run: nothing written")
+        return EXIT_OK
+    written = adopt.write(plan)
+    print(f"wrote {len(written)} file(s); git hooks enabled (core.hooksPath = .githooks)")
+    print("Next: review and commit the changes, then `countersign doctor`; a human runs `countersign protect`.")
+    return EXIT_OK
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     from countersign import doctor
 
@@ -457,6 +508,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_token(args)
     if args.command == "doctor":
         return cmd_doctor(args)
+    if args.command == "adopt":
+        return cmd_adopt(args)
     if args.command == "exec":
         return cmd_exec(args)
     if args.command == "presence":
