@@ -91,7 +91,7 @@ The App has `contents: write`, so it could call the merge API. Under "restrict u
 ### R16: the human's `gh` login
 
 `gh` stores the human's token locally, so an agent shell can run `gh pr merge` or `gh api -X PUT …` **as the human**, unless the command is made to use the agent's token. The guard:
-1. Blocks every `gh` invocation that does not run under `countersign exec -- gh …`, or with `GH_TOKEN`/`GITHUB_TOKEN` set inline from `countersign token` (during Wave 1, before Wave 2 ships `countersign token` and `identity import` replaces `~/.local/bin/gh-app-token` with a shim, the guard temporarily accepts `GH_TOKEN=$(~/.local/bin/gh-app-token)` as well so agents do not lock themselves out of `gh`).
+1. Blocks every `gh` invocation that does not run under `countersign exec -- gh …`, or with `GH_TOKEN`/`GITHUB_TOKEN` set inline from `countersign token`. (Waves 1–2 temporarily accepted the pre-countersign `gh-app-token` helper's inline form; #41 retired it once `identity import` had migrated the maintainer's machine. Any mention of the helper is now blocked.)
 2. Always blocks `gh auth token`, `gh auth status --show-token`, `gh auth login|logout|refresh|setup-git`, `gh secret`, `gh variable` and `gh ssh-key`.
 3. Protects `~/.config/gh/` under R15, and protects `.agents/`, `.claude/`, `.pi/`, `.githooks/`, the live guard, and `[guard] extra_engines` against agent writes under R11 so an agent cannot overwrite the live guard mid-session to bypass R15/R16.
 

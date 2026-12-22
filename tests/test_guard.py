@@ -156,8 +156,6 @@ class GhRules(GuardTestCase):
             "GITHUB_TOKEN=$(countersign token) gh pr view 3",
             "countersign exec -- gh pr list",
             "countersign exec --repo acme/widgets -- gh issue comment 3 --body-file /tmp/c.md",
-            f"{LEGACY_GH} pr create --title x --body-file /tmp/pr.md",
-            'GH_TOKEN="$(~/.local/bin/gh-app-token)" gh pr list',
             "gh --version",
             "command -v gh",
             "GH_TOKEN=$(countersign token) python3 tools/board.py",
@@ -173,7 +171,10 @@ class GhRules(GuardTestCase):
 
     def test_raw_tokens_are_never_printed(self) -> None:
         for cmd in ("countersign token", "echo $(countersign token)", "countersign token --repo acme/widgets",
-                    "echo $(~/.local/bin/gh-app-token)", "cat ~/.local/bin/gh-app-token"):
+                    "echo $(~/.local/bin/gh-app-token)", "cat ~/.local/bin/gh-app-token",
+                    # The retired helper, even in its former inline form (#41).
+                    f"{LEGACY_GH} pr create --title x --body-file /tmp/pr.md",
+                    'GH_TOKEN="$(~/.local/bin/gh-app-token)" gh pr list'):
             self.assertBlocked(cmd, "no-secret-key-access")
 
     def test_merge_and_approve_blocked_even_with_agent_token(self) -> None:

@@ -147,7 +147,7 @@ If no browser is available, the command prints the URL and accepts the pasted re
 4. Writes the `[[agent]]` entries (name derived from the owner, scope `<owner>/*`) after each successful key, so a later failure keeps earlier imports. Re-running skips Apps that are already configured.
 5. Replaces `~/.local/bin/gh-app-token` with a shim that calls `countersign token [--repo <owner/repo>]`, and keeps the old script as `gh-app-token.legacy`.
 
-The legacy git settings stay in place: the guard keeps protecting every `agent.<owner>.appdir`, and `git agent` and `git agent-push` ignore them once a countersign config exists. Removing the transitional fallbacks is a follow-up once the maintainer's machine is migrated.
+The legacy git settings stay in place: the guard keeps protecting every `agent.<owner>.appdir` until those directories are deleted by hand. `git agent` and `git agent-push` never read them: without a countersign config they refuse to run (#41 removed the transitional fallbacks).
 
 ### Failure modes
 
