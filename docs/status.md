@@ -8,14 +8,17 @@ Keep this file **under 100 lines** as an accurate snapshot of `main`. Historical
 
 ## 1. Current State (`main`)
 
-<!-- SKELETON: Replace with a 2-sentence overview and component table for this repository. -->
-`<PROJECT_NAME>` is <concise description of what runs on `main` today>.
+countersign makes AI-agent work on GitHub repositories verifiable and human-countersigned. Agents commit as their own GitHub App bot (`Verified`), only humans approve and merge, and a fail-closed guard keeps agents inside the rules. It ships as a `uv tool` (`uv tool install git+https://github.com/gfvioli/countersign`).
 
 | Area | State on `main` | Reference |
 | --- | --- | --- |
-| Core | <!-- SKELETON: current status --> | [docs/design/](design/README.md) |
-| Interfaces / CLI / API | <!-- SKELETON: current status --> | |
-| Packaging & CI | Local `./scripts/check.sh`, DCO + signed commits, automated ADR acceptance | [AGENTS.md](../AGENTS.md) |
+| Guard (L1) | `countersign guard`: credentials (R15), `gh` only with the agent token (R16), no approvals (R19), human-only commands, self-protection (R11) incl. `.countersign.toml`, `locked_paths`, `extra_engines` dispatch. countersign's adapters call the *installed* guard. | [design 0004](design/0004-enforcement-layers.md) |
+| Identities | `identity add human|agent`, `scope`, `grant`, `rotate-key`, `remove`, `import`, `list`; `token`, `exec`; `doctor` | [design 0002](design/0002-identities-and-credentials.md) |
+| Presence | Passphrase-signed proofs against the trust anchor for every human-only command | [design 0005](design/0005-human-presence-and-overrides.md) |
+| Commits & push | `git agent` (resolver, no fallback, linear branches) and `git agent-push` (GitHub-signed, exact bot authorship, fork-aware `--base`) | [AGENTS.md §5](../AGENTS.md) |
+| CI policy (L3) | Engine merged (`countersign.policy`: R1, R3, R4, R12); workflow wiring pending (#19) | [design 0004](design/0004-enforcement-layers.md) |
+| Distribution | Templates, `.countersign.toml`, lock (#46) and `adopt` (#47) in review; `update` next (#17) | [design 0003](design/0003-distribution-and-updates.md) |
+| Packaging & CI | `./scripts/check.sh` (unit tests, the guard on Python 3.9, packaged install tests, ruff, actionlint); `ci / check` on every PR | [AGENTS.md §6](../AGENTS.md) |
 
 ---
 
@@ -23,17 +26,19 @@ Keep this file **under 100 lines** as an accurate snapshot of `main`. Historical
 
 Full index and 3-tier revision rules: **[docs/adr/README.md](adr/README.md)**.
 
-<!-- SKELETON: Bullet 3–6 load-bearing invariants enforced across the codebase. -->
-- **Human-gated merges & releases:** Agents propose PRs via the GitHub App token; only human maintainers approve, merge, or publish.
-- **Cost & runner discipline:** Verify locally with `./scripts/check.sh` before pushing; ask before incurring cloud or paid API spend.
+- **One GitHub App per agent identity; every commit verified** (ADR 0001). Agents propose; humans approve and merge.
+- **Many verified commits per PR, squash-only merges by humans** (ADR 0002). ADR PRs need two approvals.
+- **`uv tool` package; repositories carry managed files pinned by `.countersign.toml` and updated by PR** (ADR 0003).
+- **GitHub-side checks are authoritative; the local guard and hooks fail closed as early feedback** (ADR 0004).
+- **Human-only actions need a passphrase-signed presence proof; overrides are signed and expiring** (ADR 0005).
 
 ---
 
 ## 3. Milestones & Active Backlog
 
-The backlog lives exclusively in **GitHub Issues** (labels: `P1`–`P3`, `size: S/M/L`, `area: …`, `decision`):
+The backlog lives exclusively in **GitHub Issues** (labels: `P1`–`P3`, `size: S/M/L`, `area: …`, `wave: N`, `decision`):
 
 | Milestone | Focus | Key Remaining Items |
 | --- | --- | --- |
-| **`v0.1`** | <!-- SKELETON: release thesis --> | <!-- SKELETON: issue links --> |
-| **`v0.2`** | <!-- SKELETON: next milestone focus --> | <!-- SKELETON: issue links --> |
+| **`v0.1`** | Distribution and GitHub-side enforcement; ledge-rs adopts | #15/#16 (in review), #17, #18, #19, #20, #4, #21, #31, #22 |
+| **later** | TUI and hardening | #23, #24, #25, #32 (deferred decision) |
