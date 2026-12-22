@@ -105,6 +105,22 @@ def build_parser() -> argparse.ArgumentParser:
     doc.add_argument("--identity", metavar="AGENT", help="check only this agent identity")
     doc.add_argument("--json", action="store_true", help="machine-readable output")
 
+    ov = sub.add_parser(
+        "override",
+        help="relax one guard rule for a while with a signed, expiring override (human-only)",
+        description="countersign override <rule> --for 30m --reason TEXT [--repo OWNER/REPO | --all-repos]  "
+        "(human-only: signs with your passphrase-protected key); countersign override list [--json]; "
+        "countersign override revoke <id> (anyone). Credentials, guard self-protection and the human-only "
+        "rule can never be overridden.",
+    )
+    ov.add_argument("rule", help="guard rule id (see `countersign guard rules`), or 'list' / 'revoke'")
+    ov.add_argument("oid", nargs="?", metavar="ID", help="override id, for 'revoke'")
+    ov.add_argument("--for", dest="duration", default="30m", help="how long (max 8h; default 30m)")
+    ov.add_argument("--reason", default="", help="why (required; recorded in the override and audit log)")
+    ov.add_argument("--repo", metavar="OWNER/REPO", help="repository (default: this repository's origin)")
+    ov.add_argument("--all-repos", action="store_true", help="every repository (explicit)")
+    ov.add_argument("--json", action="store_true", help="machine-readable list")
+
     tok = sub.add_parser(
         "token",
         help="print an installation token for the repository (agents: prefer `exec`)",
@@ -316,6 +332,58 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     return EXIT_ERROR if any(c.status == doctor.FAIL for c in checks) else EXIT_OK
 
 
+def cmd_override(args: argparse.Namespace) -> int:
+    from countersign import config, override, presence
+
+    paths = config.default_paths()
+    if args.rule == "list":
+        items = override.load_all(paths)
+        if args.json:
+            print(json.dumps([{"id": o.id, "status": o.status, **o.payload} for o in items], indent=2))
+        for o in [] if args.json else items:
+            p = o.payload
+            print(f"{o.id}  {o.status:13} {p.get('rule', '?')} on {p.get('repo', '?')} until {p.get('not_after', '?')}"
+                  f"  ({p.get('reason', '')})")
+        if not items and not args.json:
+            print("no overrides")
+        return EXIT_OK
+    if args.rule == "revoke":
+        if not args.oid:
+            _err("usage: countersign override revoke <id>")
+            return EXIT_USAGE
+        try:
+            gone = override.revoke(paths, args.oid)
+        except override.OverrideError as exc:
+            _err(str(exc))
+            return EXIT_USAGE
+        print(f"revoked {args.oid}" if gone else f"no override {args.oid}")
+        return EXIT_OK if gone else EXIT_ERROR
+
+    from countersign import identity
+
+    try:
+        cfg = config.load_config(paths)
+        if cfg.human is None:
+            raise presence.PresenceSetupError("no human identity; run `countersign identity add human`")
+        repo = "*" if args.all_repos else (args.repo or str(identity.current_target(remote="origin")))
+        oid, payload = override.create(paths, cfg.human.signing_key, args.rule, repo, args.duration, args.reason)
+    except KeyboardInterrupt:
+        _err("override: cancelled")
+        return EXIT_POLICY
+    except (override.OverrideError, presence.PresenceError) as exc:
+        _err(f"override: {exc}")
+        return EXIT_POLICY
+    except identity.TargetError as exc:
+        _err(f"override: {exc}; pass --repo or --all-repos")
+        return EXIT_USAGE
+    except (config.ConfigError, presence.PresenceSetupError) as exc:
+        _err(f"override: {exc}")
+        return EXIT_ERROR
+    print(f"override {oid}: {payload['rule']} relaxed for {payload['repo']} until {payload['not_after']}")
+    print(f"revoke early with: countersign override revoke {oid}")
+    return EXIT_OK
+
+
 def cmd_token(args: argparse.Namespace) -> int:
     from countersign.github import TOKEN_FAILED
 
@@ -457,6 +525,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_token(args)
     if args.command == "doctor":
         return cmd_doctor(args)
+    if args.command == "override":
+        return cmd_override(args)
     if args.command == "exec":
         return cmd_exec(args)
     if args.command == "presence":
