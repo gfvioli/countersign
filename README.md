@@ -19,7 +19,7 @@ This puts four commands on your `PATH` (`~/.local/bin` by default):
 
 | Command | Purpose |
 | --- | --- |
-| `countersign` | The CLI: `identity add human|agent`, `identity scope|grant|rotate-key|remove|list`, `token`, `exec`, `presence check`, `guard` so far; the rest arrive wave by wave (`docs/design/0006-cli-and-tui.md`) |
+| `countersign` | The CLI: `identity add human|agent`, `identity scope|grant|rotate-key|remove|import|list`, `doctor`, `token`, `exec`, `presence check`, `guard` so far; the rest arrive wave by wave (`docs/design/0006-cli-and-tui.md`) |
 | `git-agent` (`git agent …`) | Commit, rebase, cherry-pick, revert, merge, pull or am as the agent's bot, never signing as you |
 | `git-agent-commit` | Alias for `git agent commit` |
 | `git-agent-push` (`git agent-push`) | Push agent commits so GitHub signs them as the bot (`Verified`) |
@@ -41,6 +41,13 @@ Set up your own signing identity once per machine, in your terminal (agents can'
 ```sh
 countersign identity add human     # signing key, GitHub registration, presence trust anchor, git signing
 countersign presence check         # optional self-test
+```
+
+Machines set up before countersign (`agent.<owner>.*` git settings and a `gh-app-token` helper) migrate in one step, then check everything:
+
+```sh
+countersign identity import        # human identity first if needed, then each App key, config, gh-app-token shim
+countersign doctor                 # tools, keys, Apps, bot users, installations, this repository
 ```
 
 - `git scaffold [--force]` — imports/updates workflow files in any new or existing repo and enables `.githooks`.

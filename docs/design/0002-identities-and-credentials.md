@@ -141,12 +141,13 @@ If no browser is available, the command prints the URL and accepts the pasted re
 ### Migration from the baseline
 
 `countersign identity import` (human-only):
-1. Reads the legacy `agent.<owner>.*` git config and the legacy App directories.
-2. Moves each key into `credentials/<name>/` without printing it.
-3. Writes the config.
-4. Replaces `~/.local/bin/gh-app-token` with a shim that calls `countersign token`.
+1. Establishes the human identity: the first-run bootstrap of `identity add human` when no trust anchor exists (design 0005), otherwise a presence proof.
+2. Reads the legacy `agent.<owner>.name|email|appdir` settings from the global git config, following includes. The App slug and bot user ID come from the bot's name and noreply email, and the App ID from `<appdir>/app-id`.
+3. For each owner, checks that `<appdir>/private-key.pem` authenticates as that App (`GET /app`: same ID and slug), then moves it into `credentials/<name>/` without printing it. A key for another App is not imported.
+4. Writes the `[[agent]]` entries (name derived from the owner, scope `<owner>/*`) after each successful key, so a later failure keeps earlier imports. Re-running skips Apps that are already configured.
+5. Replaces `~/.local/bin/gh-app-token` with a shim that calls `countersign token [--repo <owner/repo>]`, and keeps the old script as `gh-app-token.legacy`.
 
-Until the import runs, the legacy directories stay protected through `extra_protected_paths`.
+The legacy git settings stay in place: the guard keeps protecting every `agent.<owner>.appdir`, and `git agent` and `git agent-push` ignore them once a countersign config exists. Removing the transitional fallbacks is a follow-up once the maintainer's machine is migrated.
 
 ### Failure modes
 

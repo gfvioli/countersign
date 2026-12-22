@@ -81,6 +81,13 @@ def build_parser() -> argparse.ArgumentParser:
     remove = isub.add_parser("remove", help="forget an agent identity and delete its key (human-only)")
     remove.add_argument("agent")
 
+    isub.add_parser(
+        "import",
+        help="migrate the legacy agent.<owner>.* + gh-app-token setup (human-only)",
+        description="Sets up your human identity first if needed (first-run bootstrap), then moves each "
+        "legacy App key into countersign's credentials after checking it authenticates as that App, "
+        "writes the agent identities, and replaces ~/.local/bin/gh-app-token with a shim. Human-only.",
+    )
     ls = isub.add_parser("list", help="identities, scopes, App installations and mismatches")
     ls.add_argument("--json", action="store_true", help="machine-readable output")
     ls.add_argument("--offline", action="store_true", help="skip the GitHub lookups of installations")
@@ -93,6 +100,10 @@ def build_parser() -> argparse.ArgumentParser:
         description="Proves you can complete a presence proof: your passphrase-protected signing key "
         "signs a challenge at this terminal, verified against the trust anchor. Human-only.",
     )
+
+    doc = sub.add_parser("doctor", help="check tools, identities, keys, App installations and this repository")
+    doc.add_argument("--identity", metavar="AGENT", help="check only this agent identity")
+    doc.add_argument("--json", action="store_true", help="machine-readable output")
 
     tok = sub.add_parser(
         "token",
@@ -251,6 +262,52 @@ def cmd_identity_agent(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_identity_import(args: argparse.Namespace) -> int:
+    from countersign import config, github, human, migrate, presence
+
+    paths = config.default_paths()
+    try:
+        if not presence.trust_anchor(paths).exists():
+            print("No presence trust anchor yet: setting up your human identity first (first-run bootstrap).")
+            human.add_human(paths)
+        else:
+            proof, code = require_human("identity import", summary="migrate the legacy agent setup")
+            if proof is None:
+                return code
+        result = migrate.import_agents(paths)
+    except KeyboardInterrupt:
+        _err("identity import: cancelled")
+        return EXIT_POLICY
+    except presence.PresenceError as exc:
+        _err(f"identity import: {exc}")
+        return EXIT_POLICY
+    except (config.ConfigError, presence.PresenceSetupError, human.HumanSetupError, migrate.ImportError_,
+            github.GitHubError) as exc:
+        _err(f"identity import: {exc}")
+        return EXIT_ERROR
+    presence.append_audit(paths, {"event": "identity import", "imported": list(result.imported),
+                                  "skipped": list(result.skipped)})
+    for line in result.skipped:
+        print(f"skipped {line}")
+    if result.shim:
+        print(f"{result.shim} now calls `countersign token` (the old helper is gh-app-token.legacy)")
+    print("Next: countersign doctor")
+    return EXIT_OK
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    from countersign import doctor
+
+    checks = doctor.run_doctor(only_agent=args.identity)
+    if args.json:
+        print(json.dumps(doctor.as_json(checks), indent=2))
+    else:
+        for c in checks:
+            line = f"{c.status:4}  {c.name}: {c.detail}" if c.detail else f"{c.status:4}  {c.name}"
+            print(line + (f"\n        fix: {c.fix}" if c.fix and c.status != doctor.OK else ""))
+    return EXIT_ERROR if any(c.status == doctor.FAIL for c in checks) else EXIT_OK
+
+
 def cmd_token(args: argparse.Namespace) -> int:
     from countersign.github import TOKEN_FAILED
 
@@ -390,6 +447,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(args_list)
     if args.command == "token":
         return cmd_token(args)
+    if args.command == "doctor":
+        return cmd_doctor(args)
     if args.command == "exec":
         return cmd_exec(args)
     if args.command == "presence":
@@ -399,6 +458,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "identity":
         if args.identity_command == "list":
             return cmd_identity_list(args)
+        if args.identity_command == "import":
+            return cmd_identity_import(args)
         if args.identity_command == "add":
             if args.kind == "human":
                 return cmd_identity_add_human(args)
