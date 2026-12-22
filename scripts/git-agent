@@ -4,4 +4,4 @@
 # The package is imported from this checkout's src/ without exporting PYTHONPATH to git.
 set -eu
 src="$(cd "$(dirname "$(readlink -f "$0")")/../src" && pwd)"
-exec python3 -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); from countersign.git_agent import main; sys.exit(main())' "$src" "$@"
+exec python3 -c 'import sys; sys.path.insert(0, sys.argv.pop(1)); sys.argv[0] = "git-agent"; from countersign.git_agent import main; sys.exit(main())' "$src" "$@"
