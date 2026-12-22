@@ -1,50 +1,99 @@
 name: ADR status
 
-# When an approver approves a pull request that changes an ADR with a "Proposed"
-# status or a "Proposed" amendment, mark it accepted (and update any superseded
-# ADR and docs/adr/README.md). If the PR is merged directly by an ADR approver
-# before the approval hook runs, the same change is committed on main after merge.
-# Approvers: repository variable ADR_APPROVERS (comma-separated logins),
-# default `gfvioli`.
+# When an ADR approver approves a pull request that changes an ADR with a "Proposed" status or a
+# "Proposed" amendment, mark it accepted (and update any superseded ADR and docs/adr/README.md)
+# with a commit on the PR branch. Design 0004, "ADR acceptance under the rulesets".
 #
-# Commits are created through GitHub's GraphQL `createCommitOnBranch` mutation
-# so GitHub cryptographically signs them (satisfying `required_signatures`)
-# while preserving the DCO `Signed-off-by:` trailer.
+# - Approvers: repository variable ADR_APPROVERS (comma-separated GitHub logins). There is no
+#   default; the job fails with a clear message when it is unset.
+# - Trust: the approver list and tools/adr/accept.py are taken from the PR's *base* commit, so a
+#   PR can neither add approvers nor change the script that runs with `contents: write`.
+# - The status commit dismisses the first approval ("dismiss stale approvals"), so ADR PRs need a
+#   second approval click before merging. Other PRs are unaffected.
+# - There is no after-merge job: a direct commit to main would need a ruleset bypass, and
+#   github-actions is never a bypass actor. Approvals are required before merging, so the
+#   on-approval job always runs first. ADR PRs from forks (where GITHUB_TOKEN cannot push) are
+#   accepted by pulling the branch into a maintainer branch, or with a follow-up PR.
+#
+# `pull_request_review` events can't be filtered by `paths`, so the approval job only starts for
+# PRs carrying the `adr` label, which the path-filtered `label` job adds to every PR that changes
+# an ADR.
+#
+# Commits are created through GitHub's GraphQL `createCommitOnBranch` mutation so GitHub signs them
+# (satisfying `required_signatures`) while preserving the DCO `Signed-off-by:` trailer. Pushes made
+# with GITHUB_TOKEN don't trigger workflows, so this can't loop.
 
 on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+    paths: ["docs/adr/[0-9]*.md"]
   pull_request_review:
     types: [submitted]
-  push:
-    branches: [main]
-    paths: ["docs/adr/**"]
 
 permissions:
-  contents: write
-  pull-requests: read
+  contents: read
 
 concurrency:
-  group: adr-accept-${{ github.event.pull_request.number || github.ref }}
+  group: adr-accept-${{ github.event.pull_request.number }}
   cancel-in-progress: false
 
 env:
   SIGNOFF: "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
 
 jobs:
+  label:
+    name: Label PRs that change an ADR
+    if: >-
+      github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Add the adr label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh label create adr --repo "$GITHUB_REPOSITORY" --color 5319e7 \
+            --description "Changes an ADR (docs/adr/); approval marks it accepted" 2>/dev/null || true
+          gh pr edit "$PR" --repo "$GITHUB_REPOSITORY" --add-label adr
+
   on-approval:
     name: Accept ADRs on approval
     if: >-
       github.event_name == 'pull_request_review'
       && github.event.review.state == 'approved'
+      && contains(github.event.pull_request.labels.*.name, 'adr')
       && github.event.pull_request.state == 'open'
       && github.event.pull_request.head.repo.full_name == github.repository
-      && contains(format(',{0},', vars.ADR_APPROVERS || 'gfvioli'), format(',{0},', github.event.review.user.login))
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - name: Check the approver
+        id: approver
+        env:
+          APPROVERS: ${{ vars.ADR_APPROVERS }}
+          APPROVER: ${{ github.event.review.user.login }}
+        run: |
+          if [ -z "$APPROVERS" ]; then
+            echo "::error::Set the repository variable ADR_APPROVERS (comma-separated GitHub logins) to enable ADR acceptance."
+            exit 1
+          fi
+          case ",${APPROVERS// /}," in
+            *",$APPROVER,"*) echo "ok=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "$APPROVER is not an ADR approver: leaving the status alone" ;;
+          esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.approver.outputs.ok == 'true'
         with:
           ref: ${{ github.event.pull_request.head.ref }}
           fetch-depth: 0
+          persist-credentials: false
       - name: Mark proposed ADRs and amendments as accepted
+        if: steps.approver.outputs.ok == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -54,52 +103,15 @@ jobs:
         run: |
           mapfile -t files < <(git diff --name-only "$BASE...HEAD" -- 'docs/adr/[0-9]*.md')
           [ "${#files[@]}" -gt 0 ] || { echo "no ADRs in this PR"; exit 0; }
+          # The script runs from the base commit, never from the PR head.
+          git show "$BASE:tools/adr/accept.py" > "$RUNNER_TEMP/accept.py"
           head_oid="$(git rev-parse HEAD)"
-          changed="$(python3 tools/adr/accept.py \
+          changed="$(python3 "$RUNNER_TEMP/accept.py" \
             --approver "$APPROVER" --pr "$PR" \
-            --graphql-input /tmp/adr-commit.json \
+            --graphql-input "$RUNNER_TEMP/adr-commit.json" \
             --repo "$GITHUB_REPOSITORY" --branch "$BRANCH" --head-oid "$head_oid" \
             --signoff "$SIGNOFF" \
             "${files[@]}")"
           [ -n "$changed" ] || { echo "no proposed ADRs or amendments"; exit 0; }
           echo "$changed"
-          gh api graphql --input /tmp/adr-commit.json
-
-  after-merge:
-    name: Accept ADRs merged before the approval hook ran
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Mark proposed ADRs of an approved or approver-merged PR as accepted
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BEFORE: ${{ github.event.before }}
-          APPROVERS: ${{ vars.ADR_APPROVERS || 'gfvioli' }}
-        run: |
-          mapfile -t files < <(git diff --name-only "$BEFORE" HEAD -- 'docs/adr/[0-9]*.md')
-          [ "${#files[@]}" -gt 0 ] || { echo "no ADRs changed"; exit 0; }
-          pr="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" -q '.[0].number // empty')"
-          [ -n "$pr" ] || { echo "not from a pull request: leaving status alone"; exit 0; }
-          approver="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr/reviews" --paginate \
-            -q '.[] | select(.state == "APPROVED") | .user.login' \
-            | while read -r u; do [[ ",$APPROVERS," == *",$u,"* ]] && echo "$u"; done | tail -1)"
-          if [ -z "$approver" ]; then
-            merger="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$pr" -q '.merged_by.login // empty')"
-            if [ -n "$merger" ] && [[ ",$APPROVERS," == *",$merger,"* ]]; then
-              approver="$merger"
-            fi
-          fi
-          [ -n "$approver" ] || { echo "#$pr was not approved or merged by an ADR approver"; exit 0; }
-          head_oid="$(git rev-parse HEAD)"
-          changed="$(python3 tools/adr/accept.py \
-            --approver "$approver" --pr "$pr" \
-            --graphql-input /tmp/adr-commit.json \
-            --repo "$GITHUB_REPOSITORY" --branch "main" --head-oid "$head_oid" \
-            --signoff "$SIGNOFF" \
-            "${files[@]}")"
-          [ -n "$changed" ] || { echo "no proposed ADRs or amendments"; exit 0; }
-          echo "$changed"
-          gh api graphql --input /tmp/adr-commit.json
+          gh api graphql --input "$RUNNER_TEMP/adr-commit.json"

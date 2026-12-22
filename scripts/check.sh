@@ -6,8 +6,7 @@ set -eu
 repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 cd "$repo_root"
 
-echo "==> Guardrail & ADR automation self-tests"
-python3 -m unittest discover -s tools/guardrails -p "test_*.py" -q
+echo "==> ADR automation self-tests"
 python3 -m unittest discover -s tools/adr -p "test_*.py" -q
 
 # Probe with -version: a version-manager shim (mise, asdf) can be on PATH without a usable binary.
@@ -72,7 +71,7 @@ if [ -f pyproject.toml ]; then
   }
   [ "$(guard_exit tools/countersign/guard.py)" = 0 ] || { echo "installed guard protects in-repo source" >&2; exit 1; }
   [ "$(guard_exit .claude/settings.json)" = 2 ] || { echo "installed guard lets adapters be written" >&2; exit 1; }
-  COUNTERSIGN_BIN_DIR="$pkg_bin" "$pkg_python" -m unittest discover -s tools/guardrails -p "test_agent_*.py" -q
+  COUNTERSIGN_BIN_DIR="$pkg_bin" "$pkg_python" -m unittest discover -s tests -p "test_agent_*.py" -q
 fi
 
 echo "==> All local checks passed."

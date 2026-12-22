@@ -33,13 +33,13 @@ If you previously symlinked `scripts/git-agent*` into `~/.local/bin`, remove tho
 The remaining helpers are still symlinked from a checkout until `countersign adopt` and `countersign identity add human` replace them (waves 2–3):
 
 ```sh
-ln -sf ~/code/mine/countersign/scripts/git-scaffold      ~/.local/bin/git-scaffold
-ln -sf ~/code/mine/countersign/scripts/git-setup-signing ~/.local/bin/git-setup-signing
+ln -sf <countersign checkout>/scripts/git-scaffold      ~/.local/bin/git-scaffold
+ln -sf <countersign checkout>/scripts/git-setup-signing ~/.local/bin/git-setup-signing
 ```
 
 - `git scaffold [--force]` — imports/updates workflow files in any new or existing repo and enables `.githooks`.
-- `git agent <commit|rebase|cherry-pick|revert|merge|pull|am> ...` — runs any commit-creating git command with committer `gfvioli-piagent[bot]`. Signing is disabled, signing programs are replaced by `false` and `SSH_AUTH_SOCK=""`, so it never prompts you or touches your SSH key. `git agent-commit -m "..."` is an alias for `git agent commit`.
-- `git agent-push [--force-with-lease]` — pushes feature-branch bot commits via GitHub's Git Database API using `gh-app-token`, so **GitHub cryptographically signs every commit on behalf of `gfvioli-piagent[bot]` (`Verified`)** with zero prompts to you.
+- `git agent <commit|rebase|cherry-pick|revert|merge|pull|am> ...` — runs any commit-creating git command as the agent's bot, taken from `git config agent.<owner>.name` / `agent.<owner>.email` (the owner of `origin`; it refuses to run without one). Until `countersign identity add agent` (wave 2) does it for you, set them from your GitHub App: `git config --global agent.<owner>.name '<app-slug>[bot]'` and `git config --global agent.<owner>.email '<bot-user-id>+<app-slug>[bot]@users.noreply.github.com'`. Signing is disabled, signing programs are replaced by `false` and `SSH_AUTH_SOCK=""`, so it never prompts you or touches your SSH key. `git agent-commit -m "..."` is an alias for `git agent commit`.
+- `git agent-push [--force-with-lease]` — pushes feature-branch bot commits via GitHub's Git Database API using `gh-app-token`, so **GitHub cryptographically signs every commit on behalf of the agent's App bot (`Verified`)** with zero prompts to you.
 - `git setup-signing` — interactive human-only setup that generates a passphrase-protected `~/.ssh/id_ed25519_signing` key, updates `~/.ssh/allowed_signers`, and enables SSH signing in `~/.gitconfig.local`.
 
 ### Option B — Pure Git commands (what `git scaffold` does under the hood)

@@ -19,7 +19,7 @@ Start every session by:
    - Open pull requests for review; **never merge pull requests** (`gh pr merge` is blocked by harness hooks) and **never push directly to `main`**.
    - **Never spend money** (paid cloud resources, external paid APIs), **never publish packages or cut releases**, and **never cancel running CI workflows**.
    - **Never weaken, bypass, or disable** git hooks (`--no-verify`), harness guardrails (`.agents/`, `.claude/`, `.pi/`, `tools/countersign/`, `src/countersign/guard.py`), linters, or security gates without explicit human approval.
-   - **Never print, log, or read private keys or tokens** (including `~/.config/gfvioli-piagent/`, `.env`, or raw token values).
+   - **Never print, log, or read private keys or tokens** (SSH keys, GitHub App credentials directories, cached tokens, the human's `gh` login, `.env`, or raw token values; `countersign guard paths` lists what the guard protects).
 2. **Consult before pivoting.**
    - Ask before starting unplanned work or switching tools/approaches (e.g., runtime, container engine, dependency choices), unless executing an explicitly pre-approved queue.
 
@@ -63,7 +63,7 @@ Separate **architectural design** from **code execution** using a mandatory desi
 - **Living design notes (`docs/design/NNNN-*.md`):** Describe *how a subsystem works today* (data model, invariants, failure modes, resource bounds, concurrency). Copy `docs/design/TEMPLATE.md` before coding non-trivial behavior and keep it current as mechanics evolve.
 - **Architecture Decision Records (`docs/adr/NNNN-*.md`):** Record *one cross-cutting commitment as it was made* (licensing, security model, wire/storage contracts, dependency exceptions).
   - Always write new ADRs with `- **Status:** Proposed` and add a `Proposed` row to `docs/adr/README.md`.
-  - **Never edit an ADR status to `Accepted` by hand** (blocked by harness guardrails). When an approver approves or merges the PR, `.github/workflows/adr-accept.yml` marks it `Accepted (date, approver; #PR)` via a GitHub-signed GraphQL commit.
+  - **Never edit an ADR status to `Accepted` by hand** (blocked by harness guardrails). When an ADR approver (repository variable `ADR_APPROVERS`) approves the PR, `.github/workflows/adr-accept.yml` marks it `Accepted (date, approver; #PR)` via a GitHub-signed GraphQL commit on the PR branch. That commit dismisses the approval, so **ADR PRs need two approvals**: approve, wait for the status commit, approve again, then merge.
 - **Revisiting accepted decisions (3-tier rule — see [docs/adr/README.md](docs/adr/README.md)):**
   1. *Implementation mechanics only:* update `docs/design/NNNN-*.md`.
   2. *Tightening / edge-case clarification:* append `## Amendment (YYYY-MM-DD, Proposed): <title>` to the existing ADR without altering its original body.
@@ -73,9 +73,9 @@ Separate **architectural design** from **code execution** using a mandatory desi
 
 ## 5. Commits & pull requests
 
-1. **Strict identity separation: agents sign commits as `gfvioli-piagent[bot]`, NEVER as the human.**
+1. **Strict identity separation: agents commit as their GitHub App's bot (`<app-slug>[bot]`), NEVER as the human.**
    - Human maintainers sign their own commits personally with a passphrase-protected SSH signing key (`commit.gpgsign = true`). **Agents must never sign commits on the human's behalf or author commits under the human's personal name/email.**
-   - Locally, agents run **every commit-creating git command through `git agent <subcommand>`**: `commit`, `rebase`, `cherry-pick`, `revert`, `merge`, `am` and `pull`. It runs them as committer `gfvioli-piagent[bot]` with signing disabled, signing programs replaced by `false` (so a stray `-S` fails instead of using the human's key) and `SSH_AUTH_SOCK` cleared. It adds DCO `-s` to `commit`, `revert` and `cherry-pick`. The raw forms are blocked by harness guardrails, except `git pull --ff-only` and `git merge --ff-only`, which create no commits. `git agent-commit` is an alias for `git agent commit`.
+   - Locally, agents run **every commit-creating git command through `git agent <subcommand>`**: `commit`, `rebase`, `cherry-pick`, `revert`, `merge`, `am` and `pull`. It runs them as the agent's bot (from git config `agent.<owner>.name` / `agent.<owner>.email`, keyed by the `origin` remote's owner; it refuses to run without one) with signing disabled, signing programs replaced by `false` (so a stray `-S` fails instead of using the human's key) and `SSH_AUTH_SOCK` cleared. It adds DCO `-s` to `commit`, `revert` and `cherry-pick`. The raw forms are blocked by harness guardrails, except `git pull --ff-only` and `git merge --ff-only`, which create no commits. `git agent-commit` is an alias for `git agent commit`.
      ```sh
      git agent commit -m "feat(core): <summary>"
      git agent rebase origin/main            # also --continue / --abort / --skip
@@ -85,12 +85,13 @@ Separate **architectural design** from **code execution** using a mandatory desi
    - Rebase and cherry-pick keep the original author. If an agent rewrites one of the human's commits, it becomes unsigned, and `git agent-push` refuses to publish it as the bot. Ask the human to re-sign it instead.
    - Follow [Conventional Commits](https://www.conventionalcommits.org/) (`feat(scope): ...`, `fix(scope): ...`, `docs: ...`, `ci: ...`, `refactor: ...`, `test: ...`).
 2. **Push & sign as the GitHub App (`git agent-push`) and open PRs via the bot token:**
-   - Agents push feature branches exclusively via **`git agent-push`** (or `git agent-push --force-with-lease` after rebasing; raw `git push` is blocked by harness guardrails). `git agent-push` uses `~/.local/bin/gh-app-token` and GitHub's Git Database API to cryptographically sign every commit on GitHub **as `gfvioli-piagent[bot]` (`Verified`)**—satisfying `required_signatures` across all merge strategies with zero human prompts:
+   - Agents push feature branches exclusively via **`git agent-push`** (or `git agent-push --force-with-lease` after rebasing; raw `git push` is blocked by harness guardrails). `git agent-push` uses `~/.local/bin/gh-app-token` and GitHub's Git Database API to cryptographically sign every commit on GitHub **as the agent's App bot (`Verified`)**—satisfying `required_signatures` across all merge strategies with zero human prompts:
      ```sh
      git agent-push
      GH_TOKEN=$(~/.local/bin/gh-app-token) gh pr create --title "<type>(<scope>): <summary>" --body-file /tmp/pr.md
      ```
-   *(Note: the bot token cannot re-run failed GitHub Actions workflows or read billing/security admin settings; ask the human to re-run flaky CI jobs, or use the human's `gh` login strictly for read-only queries.)*
+   - **Every `gh` call uses the bot token** (`GH_TOKEN=$(...) gh ...`, or `countersign exec -- gh ...` from wave 2). The guard blocks plain `gh`, which would act with the human's stored login.
+   *(Note: the bot token cannot re-run failed GitHub Actions workflows or read billing/security admin settings; ask the human to re-run flaky CI jobs or run those queries.)*
 3. **PR description standards (`.github/pull_request_template.md`):**
    - Write in the **third person**.
    - Link repository files and lines using **absolute permalinks to the branch head commit SHA** (`https://github.com/<owner>/<repo>/blob/<sha>/path#L10-L20` — relative Markdown links break under GitHub's `/pull/` URL).
@@ -134,5 +135,4 @@ Separate **architectural design** from **code execution** using a mandatory desi
 - `scripts/check.sh`: canonical local verification entrypoint (format, lint, types, tests, policy checks).
 - `scripts/install-hooks.sh`: activates `.githooks/` (`commit-msg` DCO + Conventional Commits, `pre-push` `main` guard + signature check).
 - `src/countersign/guard.py`: the fail-closed L1 guard shared by Antigravity (`.agents/`), Claude Code (`.claude/`) and pi (`.pi/`). In this repository the adapters call the **installed** `countersign guard`, so editing the source never changes the live guard (design 0004, "R11: which guard is live"). `tools/countersign/guard.py` is the vendored copy that adopting repositories run, kept byte-identical (`cp src/countersign/guard.py tools/countersign/guard.py`). Changes take effect only after a human reinstalls countersign and restarts the session.
-- `tools/guardrails/`: git-agent and pre-push test suites; `workflow.py` is a temporary forwarder for sessions started before the move (removed in #8).
 - `tools/adr/accept.py`: automated 3-tier ADR acceptance and GitHub GraphQL signed-commit helper.

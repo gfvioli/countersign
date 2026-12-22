@@ -19,7 +19,8 @@ GitHub signs the bot's commits on push (`git agent-push`).
 
 Identity resolution (until the wave 2 identity config, design 0002), by precedence:
 $AGENT_GIT_NAME/$AGENT_GIT_EMAIL > git config agent.<owner>.name/email (owner of the `origin`
-remote, lowercase) > agent.name/email > built-in legacy default.
+remote, lowercase) > agent.name/email. There is no built-in default: without an identity,
+`git agent` refuses to run rather than guess whose bot it is.
 """
 
 from __future__ import annotations
@@ -34,9 +35,6 @@ SIGNOFF_SUBCOMMANDS = ("commit", "revert", "cherry-pick")
 SEQUENCER_CONTROL = ("--continue", "--abort", "--skip", "--quit")
 IDENTITY_ENV = ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL")
 
-# Legacy fallback kept from the shell version; removed with the wave 2 identity resolver (#10).
-DEFAULT_BOT_NAME = "gfvioli-piagent[bot]"
-DEFAULT_BOT_EMAIL = "370413297+gfvioli-piagent[bot]@users.noreply.github.com"
 
 _OWNER_RE = re.compile(r"^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)([^/]+)/")
 
@@ -56,16 +54,23 @@ def origin_owner() -> str:
     return m.group(1).lower() if m else ""
 
 
-def bot_identity() -> tuple[str, str]:
+NO_IDENTITY = (
+    "git agent: no agent identity is configured for this repository. Set one in git config\n"
+    "(the bot's name and noreply email come from its GitHub App, see README.md):\n"
+    "  git config --global agent.<owner>.name  '<app-slug>[bot]'\n"
+    "  git config --global agent.<owner>.email '<bot-user-id>+<app-slug>[bot]@users.noreply.github.com'"
+)
+
+
+def bot_identity() -> tuple[str, str] | None:
     owner = origin_owner()
     name = _git_config(f"agent.{owner}.name") if owner else ""
     email = _git_config(f"agent.{owner}.email") if owner else ""
-    name = name or _git_config("agent.name")
-    email = email or _git_config("agent.email")
-    return (
-        os.environ.get("AGENT_GIT_NAME") or name or DEFAULT_BOT_NAME,
-        os.environ.get("AGENT_GIT_EMAIL") or email or DEFAULT_BOT_EMAIL,
-    )
+    name = os.environ.get("AGENT_GIT_NAME") or name or _git_config("agent.name")
+    email = os.environ.get("AGENT_GIT_EMAIL") or email or _git_config("agent.email")
+    if not name or not email:
+        return None
+    return name, email
 
 
 def build_command(sub: str, args: list[str], name: str, email: str) -> list[str]:
@@ -99,7 +104,11 @@ def run(argv: list[str]) -> int:
         print(USAGE, file=sys.stderr)
         return 2
 
-    name, email = bot_identity()
+    identity = bot_identity()
+    if identity is None:
+        print(NO_IDENTITY, file=sys.stderr)
+        return 2
+    name, email = identity
     # Identity comes only from the -c settings, never from inherited environment overrides.
     env = {k: v for k, v in os.environ.items() if k not in IDENTITY_ENV}
     env["SSH_AUTH_SOCK"] = ""
