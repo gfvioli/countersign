@@ -39,10 +39,17 @@ class GitAgentTests(unittest.TestCase):
             "GIT_CONFIG_NOSYSTEM": "1",
             "SSH_AUTH_SOCK": "/nonexistent/agent.sock",
             "GIT_AUTHOR_NAME": "Env Override",  # must not leak into agent commits
-            "AGENT_GIT_NAME": "example-agent[bot]",  # neutral identity, not the legacy default
-            "AGENT_GIT_EMAIL": BOT_EMAIL,
+            "AGENT_GIT_NAME": "someone-else[bot]",  # ignored: identity comes from the resolver only
         }
+        # The countersign identity: example-agent[bot] for every acme/* repository.
+        self.config = home / ".config" / "countersign" / "config.toml"
+        self.config.parent.mkdir(parents=True)
+        self.config.write_text(
+            'version = 1\n[[agent]]\nname = "example"\napp_owner = "acme"\napp_id = 1\n'
+            'app_slug = "example-agent"\nbot_user_id = 1000001\nscopes = ["acme/*"]\n'
+        )
         self.git("init", "-q", "-b", "main")
+        self.git("remote", "add", "origin", "git@github.com:acme/widgets.git")
         for key, val in (
             ("user.name", "Human"),
             ("user.email", HUMAN_EMAIL),
@@ -166,25 +173,35 @@ class GitAgentTests(unittest.TestCase):
         self.git("checkout", "-q", "-b", "side")
         self.agent_commit("s1")
         self.git("checkout", "-q", "main")
+        # Feature branches stay linear: merge commits are refused before git runs.
+        res = self.agent("merge", "--no-ff", "--no-edit", "side", check=False)
+        self.assertEqual(res.returncode, 3)
+        self.assertIn("linear", res.stderr)
+        self.agent("merge", "--ff-only", "side")
+        self.assertEqual(self.fmt("HEAD", "%s"), "feat: s1")
         self.agent_commit("m1")
-        self.agent("merge", "--no-ff", "--no-edit", "side")
-        self.assert_bot_unsigned("HEAD")
+        res = self.agent("pull", check=False)
+        self.assertEqual(res.returncode, 3)
 
         upstream = self.tmp / "upstream.git"
         self.git("clone", "-q", "--bare", str(self.repo), str(upstream))
-        self.git("remote", "add", "origin", str(upstream))
+        # Fetch from the local bare repository; the push URL names the GitHub repository.
+        self.git("remote", "set-url", "origin", str(upstream))
+        self.git("remote", "set-url", "--push", "origin", "git@github.com:acme/widgets.git")
         self.git("fetch", "-q", "origin")
         self.git("branch", "-q", "--set-upstream-to=origin/main", "main")
         self.agent_commit("local")
         # Advance upstream behind our back so `pull` (pull.rebase=true) must rebase.
         other = self.tmp / "other"
         self.git("clone", "-q", str(upstream), str(other))
+        for args in (["remote", "add", "gh", "git@github.com:acme/widgets.git"], ["config", "remote.pushDefault", "gh"]):
+            subprocess.run(["git", *args], cwd=other, env=self.env, check=True)
         subprocess.run(
             ["git", "agent", "commit", "-q", "--allow-empty", "-m", "chore: upstream"],
             cwd=other, env=self.env, check=True, capture_output=True,
         )
         subprocess.run(["git", "push", "-q", "origin", "main"], cwd=other, env=self.env, check=True)
-        self.agent("pull", "-q")
+        self.agent("pull", "-q", "--rebase")
         self.assertEqual(self.fmt("HEAD~1", "%s"), "chore: upstream")
         self.assert_bot_unsigned("HEAD")
         self.assert_no_sign_attempts()
@@ -204,24 +221,48 @@ class GitAgentTests(unittest.TestCase):
         self.assertEqual(self.agent(check=False).returncode, 2)
 
     def test_refuses_without_an_agent_identity_instead_of_guessing(self) -> None:
-        for key in ("AGENT_GIT_NAME", "AGENT_GIT_EMAIL"):
-            del self.env[key]
+        self.git("remote", "set-url", "origin", "git@github.com:other-org/widgets.git")
         (self.repo / "f").write_text("f")
         self.git("add", "f")
         res = self.agent("commit", "-m", "feat: f", check=False)
-        self.assertEqual(res.returncode, 2)
-        self.assertIn("no agent identity is configured", res.stderr)
+        self.assertEqual(res.returncode, 3)
+        self.assertIn("no agent identity is allowed to work on other-org/widgets", res.stderr)
         self.assertNotEqual(self.git("rev-parse", "--verify", "HEAD", check=False).returncode, 0)
 
-    def test_per_owner_git_config_identity(self) -> None:
-        for key in ("AGENT_GIT_NAME", "AGENT_GIT_EMAIL"):
-            del self.env[key]
-        self.git("remote", "add", "origin", "git@github.com:Acme/widgets.git")
-        self.git("config", "agent.acme.name", "example-agent[bot]")
-        self.git("config", "agent.acme.email", BOT_EMAIL)
-        self.agent_commit("g")
+    def test_push_remote_decides_the_identity(self) -> None:
+        # A fork clone: origin is upstream (not in scope), the push default is the fork (in scope).
+        self.git("remote", "set-url", "origin", "git@github.com:other-org/widgets.git")
+        self.git("remote", "add", "fork", "git@github.com:acme/widgets.git")
+        self.git("config", "remote.pushDefault", "fork")
+        self.agent_commit("f")
         self.assert_bot_unsigned("HEAD")
 
+    def test_invalid_config_is_an_error_not_a_fallback(self) -> None:
+        self.config.write_text("version = 99\n")
+        self.git("config", "agent.acme.name", "legacy[bot]")
+        self.git("config", "agent.acme.email", "1+legacy[bot]@users.noreply.github.com")
+        (self.repo / "f").write_text("f")
+        self.git("add", "f")
+        res = self.agent("commit", "-m", "feat: f", check=False)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("unsupported config version", res.stderr)
+
+    def test_legacy_git_config_identity_only_without_a_countersign_config(self) -> None:
+        self.config.unlink()
+        self.git("remote", "set-url", "origin", "git@github.com:Acme/widgets.git")
+        self.git("config", "agent.acme.name", "example-agent[bot]")
+        self.git("config", "agent.acme.email", BOT_EMAIL)
+        (self.repo / "g").write_text("g")
+        self.git("add", "g")
+        res = self.agent("commit", "-q", "-m", "feat: g")
+        self.assertIn("legacy", res.stderr)
+        self.assert_bot_unsigned("HEAD")
+        self.git("config", "--unset", "agent.acme.name")
+        (self.repo / "h").write_text("h")
+        self.git("add", "h")
+        res = self.agent("commit", "-m", "feat: h", check=False)
+        self.assertEqual(res.returncode, 3)
+        self.assertIn("identity add agent", res.stderr)
 
 if __name__ == "__main__":
     unittest.main()
