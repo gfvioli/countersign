@@ -297,7 +297,7 @@ class TokenTests(unittest.TestCase):
         })
         with mock.patch.object(github, "app_jwt", return_value="jwt"):
             insts = github.list_installations(self.paths, self.agent, api)
-        self.assertEqual(insts[0], github.Installation("alice", "selected", ("alice/notes", "alice/widgets")))
+        self.assertEqual(insts[0], github.Installation("alice", "selected", ("alice/notes", "alice/widgets"), 1))
         self.assertEqual(insts[1].repository_selection, "all")
         notes = cli._mismatches(cfg({**AGENT, "scopes": ["alice/widgets", "alice/gadgets"]}).agents[0], insts)
         self.assertIn("scope alice/gadgets: the App is not installed on this repository", notes)

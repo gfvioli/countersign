@@ -95,14 +95,14 @@ class GitHubApi:
         self.timeout = timeout
         self._open = opener or (lambda req: urllib.request.urlopen(req, timeout=self.timeout))
 
-    def request(self, method: str, path: str, auth: str, body: object | None = None) -> Response:
+    def request(self, method: str, path: str, auth: str | None, body: object | None = None) -> Response:
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(
             f"{self.base}{path}",
             data=data,
             method=method,
             headers={
-                "Authorization": f"Bearer {auth}",
+                **({"Authorization": f"Bearer {auth}"} if auth else {}),
                 "Accept": "application/vnd.github+json",
                 "X-GitHub-Api-Version": "2022-11-28",
                 "User-Agent": "countersign",
@@ -236,6 +236,7 @@ class Installation:
     account: str
     repository_selection: str  # "all" or "selected"
     repositories: tuple[str, ...]  # full names, for "selected"; empty for "all"
+    id: int = 0
 
 
 def list_installations(paths: Paths, agent: Agent, api: GitHubApi | None = None) -> list[Installation]:
@@ -263,5 +264,5 @@ def list_installations(paths: Paths, agent: Agent, api: GitHubApi | None = None)
                 if len(batch) < 100:
                     break
             repos = tuple(sorted(names, key=str.lower))
-        result.append(Installation(account, selection, repos))
+        result.append(Installation(account, selection, repos, int(inst.get("id", 0))))
     return result

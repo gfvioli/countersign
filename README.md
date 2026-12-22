@@ -19,7 +19,7 @@ This puts four commands on your `PATH` (`~/.local/bin` by default):
 
 | Command | Purpose |
 | --- | --- |
-| `countersign` | The CLI: `identity add human`, `identity list`, `token`, `exec`, `presence check`, `guard` so far; the rest arrive wave by wave (`docs/design/0006-cli-and-tui.md`) |
+| `countersign` | The CLI: `identity add human|agent`, `identity scope|grant|rotate-key|remove|list`, `token`, `exec`, `presence check`, `guard` so far; the rest arrive wave by wave (`docs/design/0006-cli-and-tui.md`) |
 | `git-agent` (`git agent …`) | Commit, rebase, cherry-pick, revert, merge, pull or am as the agent's bot, never signing as you |
 | `git-agent-commit` | Alias for `git agent commit` |
 | `git-agent-push` (`git agent-push`) | Push agent commits so GitHub signs them as the bot (`Verified`) |
