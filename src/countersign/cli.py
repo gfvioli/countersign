@@ -49,6 +49,38 @@ def build_parser() -> argparse.ArgumentParser:
                            "git's user.signingkey, or ~/.ssh/id_ed25519_signing; created if none exists)")
     add_human.add_argument("--rotate", action="store_true",
                            help="replace the trusted key (proved with the current key first)")
+    add_agent = asub.add_parser(
+        "agent",
+        help="create a GitHub App for your agents (manifest flow)",
+        description="Creates a least-privilege GitHub App owned by --owner through GitHub's manifest flow "
+        "(your browser opens; you click 'Create GitHub App'), stores its private key without printing it, "
+        "and records the identity. Human-only.",
+    )
+    add_agent.add_argument("name", help="local handle, e.g. 'personal' or 'acme'")
+    add_agent.add_argument("--owner", required=True, help="user or organization that owns the App")
+    add_agent.add_argument("--app-name", help="the App's name on GitHub (default: <owner>-agent)")
+    add_agent.add_argument("--scope", action="append", default=[], metavar="OWNER/*|OWNER/REPO",
+                           help="where this machine uses the identity (default: <owner>/*); repeatable")
+
+    scope = isub.add_parser("scope", help="change where an agent identity is used (human-only)")
+    ssub = scope.add_subparsers(dest="scope_command", metavar="<add|remove>")
+    for verb in ("add", "remove"):
+        sp = ssub.add_parser(verb, help=f"{verb} scopes")
+        sp.add_argument("agent")
+        sp.add_argument("scopes", nargs="+", metavar="OWNER/*|OWNER/REPO")
+
+    grant = isub.add_parser("grant", help="add a repository to the App's installation and scopes (human-only)")
+    grant.add_argument("agent")
+    grant.add_argument("repo", metavar="OWNER/REPO")
+
+    rotate = isub.add_parser("rotate-key", help="replace an App's private key (human-only)")
+    rotate.add_argument("agent")
+    rotate.add_argument("--from", dest="new_key", metavar="PEM",
+                        help="the key downloaded from the App's settings page (moved, never printed)")
+
+    remove = isub.add_parser("remove", help="forget an agent identity and delete its key (human-only)")
+    remove.add_argument("agent")
+
     ls = isub.add_parser("list", help="identities, scopes, App installations and mismatches")
     ls.add_argument("--json", action="store_true", help="machine-readable output")
     ls.add_argument("--offline", action="store_true", help="skip the GitHub lookups of installations")
@@ -159,6 +191,63 @@ def cmd_identity_add_human(args: argparse.Namespace) -> int:
                   "trust anchor rotated" if result.rotated else "trust anchor unchanged"))
     print("  " + ("registered on GitHub as a signing key" if result.registered_now else "already a GitHub signing key"))
     print("  git signs your commits and tags with it (included from your global git config)")
+    return EXIT_OK
+
+
+def _tty_line() -> str:
+    with open("/dev/tty") as tty:
+        return tty.readline()
+
+
+def cmd_identity_agent(args: argparse.Namespace) -> int:
+    """add agent / scope / grant / rotate-key / remove: presence proof first, then the change."""
+    from countersign import agents, config, github, identity
+
+    sub = args.identity_command
+    action = {
+        "add": f"identity add agent {getattr(args, 'name', '')}",
+        "scope": f"identity scope {getattr(args, 'scope_command', '')} {getattr(args, 'agent', '')}",
+        "grant": f"identity grant {getattr(args, 'agent', '')} {getattr(args, 'repo', '')}",
+        "rotate-key": f"identity rotate-key {getattr(args, 'agent', '')}",
+        "remove": f"identity remove {getattr(args, 'agent', '')}",
+    }[sub]
+    details = {k: v for k, v in vars(args).items() if k not in ("command", "identity_command")}
+    proof, code = require_human(action.strip(), details, summary=" ".join(
+        f"{k}={v}" for k, v in details.items() if v not in (None, [], False)))
+    if proof is None:
+        return code
+    paths = config.default_paths()
+    try:
+        cfg = config.load_config(paths)
+        if sub == "add":
+            agent = agents.add_agent(paths, cfg, args.name, args.owner, args.app_name, args.scope, paste=_tty_line)
+            result = f"agent {agent.name}: {agent.git_name}, scopes {', '.join(map(str, agent.scopes))}"
+        elif sub == "scope":
+            add, rm = (args.scopes, []) if args.scope_command == "add" else ([], args.scopes)
+            agent = agents.set_scopes(paths, cfg, args.agent, add, rm)
+            result = f"agent {agent.name}: scopes {', '.join(map(str, agent.scopes)) or '(none)'}"
+        elif sub == "grant":
+            agent = agents.grant(paths, cfg, args.agent, args.repo)
+            result = f"agent {agent.name}: scopes {', '.join(map(str, agent.scopes))}"
+        elif sub == "rotate-key":
+            result = "key replaced" if agents.rotate_key(paths, cfg, args.agent, args.new_key) else ""
+        else:
+            agents.remove(paths, cfg, args.agent)
+            result = ""
+    except KeyboardInterrupt:
+        _err(f"{action}: cancelled")
+        return EXIT_POLICY
+    except (agents.AgentPolicyError, identity.TargetError) as exc:
+        _err(f"{action}: {exc}")
+        return EXIT_POLICY
+    except (agents.AgentSetupError, config.ConfigError, github.GitHubError) as exc:
+        _err(f"{action}: {exc}")
+        return EXIT_ERROR
+    from countersign import presence
+
+    presence.append_audit(paths, {"event": action.strip(), "result": result})
+    if result:
+        print(result)
     return EXIT_OK
 
 
@@ -313,7 +402,13 @@ def main(argv: list[str] | None = None) -> int:
         if args.identity_command == "add":
             if args.kind == "human":
                 return cmd_identity_add_human(args)
+            if args.kind == "agent":
+                return cmd_identity_agent(args)
             parser.parse_args(["identity", "add", "--help"])
+        if args.identity_command == "scope" and not args.scope_command:
+            parser.parse_args(["identity", "scope", "--help"])
+        if args.identity_command in ("scope", "grant", "rotate-key", "remove"):
+            return cmd_identity_agent(args)
         parser.parse_args(["identity", "--help"])
     parser.print_help()
     return EXIT_OK if not args_list else EXIT_USAGE

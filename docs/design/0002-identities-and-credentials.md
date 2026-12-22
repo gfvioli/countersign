@@ -112,7 +112,7 @@ This is a human-only command ([0005](0005-human-presence-and-overrides.md)). It 
 7. Write the `[[agent]]` entry, then open `https://github.com/apps/<slug>/installations/new` so the human picks the repositories.
 8. Run `countersign doctor --identity <name>`.
 
-If no browser is available, the command prints the URL and accepts the pasted `code`.
+If no browser is available, the command prints the URL and accepts the pasted redirect URL; its `state` is checked like the loopback callback's. Scopes default to `<owner>/*` (`--scope` narrows them). `identity remove <agent>` deletes the config entry, key and cached tokens, and reminds the human that the App itself still exists on GitHub.
 
 ### Scopes vs. installations: who can push where
 
@@ -154,7 +154,7 @@ Until the import runs, the legacy directories stay protected through `extra_prot
 | --- | --- |
 | Clock skew larger than 60 s | The JWT is rejected; the error names the clock |
 | App not installed on the repository (404) | "`<slug>` is not installed on owner/repo; run `countersign identity grant`" |
-| Key revoked or rotated on GitHub | 401 on `/app`. `identity rotate-key <agent>` (human-only) runs the browser flow to generate a new key |
+| Key revoked or rotated on GitHub | 401 on `/app`. `identity rotate-key <agent>` (human-only) opens the App's settings page, because GitHub has no API to create App private keys; `rotate-key <agent> --from <downloaded.pem>` then checks that the new key authenticates as the same App ID (`GET /app`), moves it into the credentials root without printing it, deletes the download and clears that agent's token cache |
 | Rate limit (403/429) | Error with the reset time; no retry loop |
 | Token cache unreadable or corrupt | Ignore it and mint a new token |
 
