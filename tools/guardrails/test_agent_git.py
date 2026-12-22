@@ -11,7 +11,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-_SCRIPTS = Path(__file__).resolve().parents[2] / "scripts"
+# Commands under test: the packaged entry points when COUNTERSIGN_BIN_DIR is set (check.sh installs
+# the package into a scratch tool directory), otherwise the source-checkout shims in scripts/.
+_SCRIPTS = Path(os.environ.get("COUNTERSIGN_BIN_DIR") or Path(__file__).resolve().parents[2] / "scripts")
 BOT_EMAIL = "370413297+gfvioli-piagent[bot]@users.noreply.github.com"
 HUMAN_EMAIL = "human@example.com"
 

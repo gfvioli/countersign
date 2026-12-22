@@ -8,3 +8,7 @@
 /.gitattributes export-ignore
 /tools/guardrails/test_agent_git.py export-ignore
 /tools/guardrails/test_agent_push.py export-ignore
+/pyproject.toml export-ignore
+/src export-ignore
+/tests export-ignore
+/.gitignore export-ignore

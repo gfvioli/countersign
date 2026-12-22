@@ -116,6 +116,7 @@ class WorkflowGuardTests(unittest.TestCase):
                 input=json.dumps({"tool": "bash", "input": {"command": command}}),
                 capture_output=True,
                 text=True,
+                check=False,
             )
             self.assertEqual(res.returncode, code, res.stderr)
 

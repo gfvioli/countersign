@@ -58,7 +58,7 @@ class PrePushHookTests(unittest.TestCase):
             ["sh", str(HOOK), "origin", "https://example.invalid/repo.git"],
             cwd=self.repo, env={**self.env, **(env or {})},
             input=f"refs/heads/feat/x {sha} {ref} {remote_oid}\n",
-            capture_output=True, text=True,
+            capture_output=True, text=True, check=False,
         )
 
     def test_hook_is_executable(self) -> None:

@@ -34,8 +34,29 @@ if [ -f pyproject.toml ]; then
     ruff check .
   fi
   if [ -d tests ]; then
-    uv run pytest -q
+    PYTHONPATH=src python3 -m unittest discover -s tests -p "test_*.py" -q
   fi
+
+  # Install the package the way users do (`uv tool install`; a plain venv when uv is absent) into a
+  # scratch directory, then re-run the git-agent suites against the installed entry points.
+  echo "==> Packaged commands (install + git agent suites)"
+  pkg_tmp="$(mktemp -d)"
+  trap 'rm -rf "$pkg_tmp"' EXIT
+  if uv --version >/dev/null 2>&1; then
+    UV_TOOL_DIR="$pkg_tmp/tools" UV_TOOL_BIN_DIR="$pkg_tmp/bin" uv tool install --quiet --no-cache .
+    pkg_python="$pkg_tmp/tools/countersign/bin/python"
+    pkg_bin="$pkg_tmp/bin"
+  else
+    python3 -m venv "$pkg_tmp/venv"
+    "$pkg_tmp/venv/bin/python" -m pip install --quiet --disable-pip-version-check .
+    pkg_python="$pkg_tmp/venv/bin/python"
+    pkg_bin="$pkg_tmp/venv/bin"
+  fi
+  for cmd in countersign git-agent git-agent-commit git-agent-push; do
+    [ -x "$pkg_bin/$cmd" ] || { echo "packaged command missing: $cmd" >&2; exit 1; }
+  done
+  "$pkg_bin/countersign" --version
+  COUNTERSIGN_BIN_DIR="$pkg_bin" "$pkg_python" -m unittest discover -s tools/guardrails -p "test_agent_*.py" -q
 fi
 
 echo "==> All local checks passed."
