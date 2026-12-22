@@ -10,9 +10,13 @@ echo "==> Guardrail & ADR automation self-tests"
 python3 -m unittest discover -s tools/guardrails -p "test_*.py" -q
 python3 -m unittest discover -s tools/adr -p "test_*.py" -q
 
-if command -v actionlint >/dev/null 2>&1 && [ -d .github/workflows ]; then
+# Probe with -version: a version-manager shim (mise, asdf) can be on PATH without a usable binary.
+if actionlint -version >/dev/null 2>&1 && [ -d .github/workflows ]; then
   echo "==> GitHub Actions workflow lint (actionlint)"
   actionlint -shellcheck=
+elif [ -n "${COUNTERSIGN_CI:-}" ]; then
+  echo "actionlint is required in CI but was not found on PATH" >&2
+  exit 1
 fi
 
 # SKELETON: Replace or extend the stack checks below with project-specific flags
