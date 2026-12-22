@@ -65,6 +65,8 @@ A rule is **covered** when L3 or L4 enforces it. Rules that can only run in L1 o
 | Any bot not in `accepted_bots` (other than `github-actions[bot]` on `docs/adr/**`) | any | any | unknown agent | **fail** ("add it to `.countersign.toml` in a separate PR") |
 | any | any | false | unverified | **fail** |
 
+Two rows the table leaves implicit are decided as follows. A human commit rewritten by another human (a maintainer rebasing a contributor's PR) passes and is noted. A commit whose author email isn't linked to any GitHub account fails as **unattributable**. Bots are recognized by `type: Bot` or the `[bot]` suffix. The changed files (for the ADR-acceptance row) and the ADR diffs (R12) come from the local checkout (`git diff-tree`, `git show`), not from per-commit API calls, so a 250-commit PR costs at most three API calls. `policy.py` takes the base branch's `.countersign.toml` as an explicit `--base-policy` file. Without it, no bot is accepted.
+
 The check writes a job summary: one row per commit (sha, class, author, committer, verification reason). This is the per-PR provenance record, and it stays retrievable after the squash through `refs/pull/<n>/head`.
 
 **External contributors:** their bots must be listed in `accepted_bots` before their agent commits pass. Adding a bot is itself a PR reviewed by a code owner, so a maintainer explicitly vouches for each new agent. Squash-merged PRs keep the full provenance record on the PR. The squash commit itself is created and signed by GitHub at the moment a human merges.
