@@ -40,6 +40,15 @@ def build_parser() -> argparse.ArgumentParser:
     ls.add_argument("--json", action="store_true", help="machine-readable output")
     ls.add_argument("--offline", action="store_true", help="skip the GitHub lookups of installations")
 
+    presence = sub.add_parser("presence", help="human presence proofs (human-only)")
+    psub = presence.add_subparsers(dest="presence_command", metavar="<subcommand>")
+    psub.add_parser(
+        "check",
+        help="self-test: sign a challenge with your signing key at this terminal",
+        description="Proves you can complete a presence proof: your passphrase-protected signing key "
+        "signs a challenge at this terminal, verified against the trust anchor. Human-only.",
+    )
+
     tok = sub.add_parser(
         "token",
         help="print an installation token for the repository (agents: prefer `exec`)",
@@ -82,6 +91,40 @@ def _resolve_token(repo: str | None):
     except (config.ConfigError, github.GitHubError) as exc:
         _err(str(exc))
         return None, EXIT_ERROR
+
+
+def require_human(action: str, args: object = None, repo: str | None = None, summary: str = ""):
+    """Run the presence proof for a human-only command. Returns (proof, exit_code); the command
+    must stop unless the proof is not None (design 0005)."""
+    from countersign import config, presence
+
+    try:
+        cfg = config.load_config()
+        if cfg.human is None:
+            raise presence.PresenceSetupError(
+                "no human identity is configured; set it up with `countersign identity add human`"
+            )
+        proof = presence.require_presence(
+            config.default_paths(), cfg.human.signing_key, action, args, repo, summary
+        )
+        return proof, EXIT_OK
+    except KeyboardInterrupt:
+        _err(f"{action}: cancelled")
+        return None, EXIT_POLICY
+    except presence.PresenceError as exc:
+        _err(f"{action}: {exc}")
+        return None, EXIT_POLICY
+    except (config.ConfigError, presence.PresenceSetupError) as exc:
+        _err(f"{action}: {exc}")
+        return None, EXIT_ERROR
+
+
+def cmd_presence_check(args: argparse.Namespace) -> int:
+    proof, code = require_human("presence check", summary="self-test; changes nothing")
+    if proof is None:
+        return code
+    print(f"presence proved: {proof.principal}, key {proof.fingerprint}, challenge {proof.challenge_sha256[:16]}")
+    return EXIT_OK
 
 
 def cmd_token(args: argparse.Namespace) -> int:
@@ -225,6 +268,10 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_token(args)
     if args.command == "exec":
         return cmd_exec(args)
+    if args.command == "presence":
+        if args.presence_command == "check":
+            return cmd_presence_check(args)
+        parser.parse_args(["presence", "--help"])
     if args.command == "identity":
         if args.identity_command == "list":
             return cmd_identity_list(args)
