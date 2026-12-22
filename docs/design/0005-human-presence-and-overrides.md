@@ -38,12 +38,14 @@ The proof reuses the one credential an agent can never use: the human's **passph
    ssh-keygen -Y sign -n countersign-presence -f <private key>
    ```
    run with `SSH_AUTH_SOCK`, `SSH_ASKPASS` and `DISPLAY` removed and `SSH_ASKPASS_REQUIRE=never`. **ssh-agent is deliberately bypassed**, so a key the human loaded into an agent session cannot be used silently. ssh-keygen asks for the passphrase on the terminal.
-6. **Verify** with `ssh-keygen -Y verify -n countersign-presence -I <human email> -f <trust anchor>`. Accept only signatures less than 120 s old, then proceed.
+6. **Verify** with `ssh-keygen -Y verify -n countersign-presence -I <human email> -f <trust anchor> -s <sig>` over the exact canonical JSON byte string that was signed (never re-serializing a parsed dictionary). Accept only signatures less than 120 s old, then proceed.
 7. **Record it** in the audit log: time, action, repository, key fingerprint, and the challenge digest.
 
 Hardware-backed keys (`ed25519-sk`, which need a touch) work unchanged and are recommended for maintainers.
 
-**Trust anchor:** `~/.config/countersign/credentials/human/allowed_signers`, written by `identity add human`. It lives under the protected credentials root, so neither the guard nor this command takes the human principal from the agent-writable config file. Otherwise an agent could point the config at a key it controls and forge proofs.
+**Trust anchor:** `~/.config/countersign/credentials/human/allowed_signers`, written by `identity add human`. It lives under the protected credentials root, so neither the guard nor this command takes the human principal from `config.toml` (which is write-protected by the guard in L1, but writable in unsupported harnesses where L1 is not loaded). Otherwise an agent in an unsupported harness could point `config.toml` at a key it controls and forge proofs.
+
+**First-run bootstrap (`identity add human` and `identity import`):** on a fresh machine where `credentials/human/allowed_signers` does not exist yet, these two commands run without a pre-existing trust anchor, subject to four checks: (1) `/dev/tty` must be open; (2) the generated or imported private key must refuse an empty passphrase (`ssh-keygen -y -P ""` fails); (3) the user must complete one live `ssh-keygen -Y sign` test signature with that key on `/dev/tty` (`SSH_AUTH_SOCK` cleared) **before** `allowed_signers` is written; and (4) the public key must be registered on GitHub for `[human] github_login`. Once `credentials/human/allowed_signers` exists, replacing or rotating it (`identity add human --rotate`) requires a presence proof verified against the **existing** trust anchor first.
 
 In the TUI, Textual suspends the app around step 5, so ssh-keygen owns the terminal.
 
@@ -53,16 +55,16 @@ In the TUI, Textual suspends the app around step 5, so ssh-keygen owns the termi
 countersign override <rule-id> --repo <owner/repo> --for 30m --reason "migrate credentials"
 ```
 
-- It is human-only (presence proof). `--for` is at most 8 h; `--repo` defaults to the current repository, and `--all-repos` must be given explicitly.
-- It writes `~/.local/state/countersign/overrides/<id>.json`: the payload `{rule, repo, not_before, not_after, reason, nonce, created_by}`, plus a detached SSH signature (namespace `countersign-override`) from the human key.
+- It is human-only. `--for` is at most 8 h; `--repo` defaults to the current repository, and `--all-repos` must be given explicitly.
+- **Single passphrase prompt:** rather than prompting once for `countersign-presence` and again for `countersign-override`, `countersign override` runs the same `/dev/tty` + empty-passphrase + cleared-`SSH_AUTH_SOCK` ceremony **once**, signing the canonical override JSON bytes directly under `-n countersign-override` and verifying `< 120 s` freshness on `not_before` against the trust anchor before writing `~/.local/state/countersign/overrides/<id>.json` (`{payload_bytes, signature}` for `{rule, repo, not_before, not_after, reason, nonce, created_by}`).
 - **The guard, when a rule matches**, looks for an override that:
-  - verifies against the trust anchor;
+  - verifies its detached signature over the stored `payload_bytes` against the trust anchor;
   - has `not_before ≤ now < not_after`;
   - names this rule;
-  - names this repository, or all repositories.
+  - names this repository (compared case-insensitively; if a shell command targets a different repository via `git -C <dir>`, a repo-scoped override for the outer working directory does not apply), or all repositories (`*`).
 
   If one exists, the call is allowed and the use is appended to the audit log. Verification runs only on rule hits (one `ssh-keygen -Y verify`, a few ms).
-- **Never overridable:** `no-secret-key-access` (R15) and the human-only command rule. Credentials and presence must never depend on an override.
+- **Never overridable:** `no-secret-key-access` (R15), L1 guardrail/hook self-protection (R11 writes to `.agents/`, `.claude/`, `.pi/`, `.githooks/`, `tools/countersign/`, `~/.config/countersign/`, `~/.local/state/countersign/`), and the human-only command rule. Credentials, guard integrity, and presence must never depend on an override.
 - **Overrides only affect L1.** L3 and L4 rules change only through reviewed configuration and `protect`.
 - `countersign override list` shows active overrides; `override revoke <id>` deletes one. Anyone, including an agent, may revoke, which only fails safe.
 
@@ -85,7 +87,7 @@ The guard protects the state directory from agent writes. It is a local record f
 | No terminal (CI, agent shell, `nohup`) | Refuse with a clear message; never fall back to a `y/N` prompt |
 | Passphrase typed wrong 3× | ssh-keygen fails; nothing applied; logged |
 | Clock jumps (sleep/resume) | Proof window is 120 s and override windows are checked against wall time; a skewed clock can only shorten an override |
-| Trust anchor missing or unreadable | Human-only commands refuse; overrides are ignored (the guard stays strict); `doctor` explains |
+| Trust anchor missing or unreadable | Human-only commands refuse (except first-run `identity add human` / `identity import`, which bootstrap the anchor after a live `/dev/tty` test signature); overrides are ignored (the guard stays strict); `doctor` explains |
 | Key rotated | `identity add human --rotate` rewrites the trust anchor (itself proved with the *old* key); overrides signed with the old key stop verifying |
 
 ## Alternatives considered
