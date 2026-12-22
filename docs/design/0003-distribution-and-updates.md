@@ -101,7 +101,7 @@ It records the installed version and one entry per non-ejected managed file, blo
 
 ### `countersign adopt` (in a repository)
 
-1. Prompts (or the TUI asks) for: project name, maintainers (default: the human identity's login), modules and accepted bots (default: the bot of the agent identity whose scope matches this repository).
+1. Takes the policy from an existing `.countersign.toml`, or builds it from options: `--name` (default: the directory name), `--maintainer` (default: the human identity's login), `--accepted-bot` (default: the bot of the agent identity whose scope matches this repository), `--modules` and `--engine` (default `vendored`). The TUI (#23) will ask instead. Content always comes from the installed tool's templates, so running `adopt` (agents included) can only install reviewed countersign content. Blocks are appended to existing files without markers, and hook entries are merged into existing settings; neither counts as a conflict. Broken markers or unparseable JSON must be fixed by hand, whatever the flags. `--dry-run` prints the plan.
 2. If files already exist and differ from what countersign would write, they are listed as conflicts, and nothing is written until each one is resolved:
    - `--adopt-existing`: keep the file as it is and record it as ejected;
    - `--overwrite`;
