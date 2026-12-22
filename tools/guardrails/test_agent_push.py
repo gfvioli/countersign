@@ -92,8 +92,8 @@ class GitAgentPushTests(unittest.TestCase):
             ("guarapiche-labs", "ledge-rs"),
         )
         self.assertEqual(
-            gap.parse_github_owner_repo("git@github.com:gfvioli/countersign.git"),
-            ("gfvioli", "countersign"),
+            gap.parse_github_owner_repo("git@github.com:acme/widgets.git"),
+            ("acme", "widgets"),
         )
 
     def test_builds_exact_merkle_tree_with_exec_modes_and_deletions_and_rejects_human_commits(self) -> None:
@@ -110,9 +110,9 @@ class GitAgentPushTests(unittest.TestCase):
                     [
                         "git",
                         "-c",
-                        "user.name=Gian Violi",
+                        "user.name=Alice Example",
                         "-c",
-                        "user.email=96206151+gfvioli@users.noreply.github.com",
+                        "user.email=1000002+alice@users.noreply.github.com",
                         "-c",
                         "commit.gpgsign=false",
                         "commit",
@@ -138,9 +138,9 @@ class GitAgentPushTests(unittest.TestCase):
                     [
                         "git",
                         "-c",
-                        "user.name=gfvioli-piagent[bot]",
+                        "user.name=example-agent[bot]",
                         "-c",
-                        "user.email=370413297+gfvioli-piagent[bot]@users.noreply.github.com",
+                        "user.email=1000001+example-agent[bot]@users.noreply.github.com",
                         "-c",
                         "commit.gpgsign=false",
                         "commit",
@@ -174,9 +174,9 @@ class GitAgentPushTests(unittest.TestCase):
                     [
                         "git",
                         "-c",
-                        "user.name=Gian Violi",
+                        "user.name=Alice Example",
                         "-c",
-                        "user.email=96206151+gfvioli@users.noreply.github.com",
+                        "user.email=1000002+alice@users.noreply.github.com",
                         "-c",
                         "commit.gpgsign=false",
                         "commit",

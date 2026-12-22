@@ -19,7 +19,7 @@ Out of scope: protecting against a human who willingly hands an agent their pass
 
 ### Human-only commands
 
-`protect --apply`, `identity add|remove|grant|scope|rotate-key|import`, `override`, and `presence check` (a self-test).
+`protect --apply`, `identity add|remove|grant|scope|rotate-key|import`, `override` (except `override list|revoke`), `presence check` (a self-test), `init` (it runs `identity add`), and `update --from-source` (it renders agent-editable source into the live adapters, [0004](0004-enforcement-layers.md) "R11: which guard is live").
 
 They are enforced twice:
 - **L1:** the guard blocks agents from invoking them.

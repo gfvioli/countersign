@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/guardrails/workflow.py\" claude-hook"
+            "command": "PATH=\"$PATH:$HOME/.local/bin\"; command -v countersign >/dev/null 2>&1 || { echo 'countersign is not installed; ask the human to run: uv tool install git+https://github.com/gfvioli/countersign (failing closed)' >&2; exit 2; }; countersign guard claude-hook || exit 2"
           }
         ]
       }

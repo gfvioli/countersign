@@ -13,7 +13,7 @@ from pathlib import Path
 
 HOOK = Path(__file__).resolve().parents[2] / ".githooks" / "pre-push"
 ZERO = "0" * 40
-BOT = ("gfvioli-piagent[bot]", "370413297+gfvioli-piagent[bot]@users.noreply.github.com")
+BOT = ("example-agent[bot]", "1000001+example-agent[bot]@users.noreply.github.com")
 HUMAN = ("Human", "human@example.com")
 GITHUB = ("GitHub", "noreply@github.com")
 FAKE_SSH_SIG = "gpgsig -----BEGIN SSH SIGNATURE-----\n U1NIU0lH\n -----END SSH SIGNATURE-----\n"

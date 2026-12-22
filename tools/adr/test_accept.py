@@ -12,7 +12,7 @@ class AdrAcceptTests(unittest.TestCase):
             adr_dir.mkdir(parents=True)
 
             old_adr = adr_dir / "0001-initial.md"
-            old_adr.write_text("# 0001\n\n- **Status:** Accepted (2026-12-01, gfvioli; #1)\n")
+            old_adr.write_text("# 0001\n\n- **Status:** Accepted (2026-12-01, alice; #1)\n")
 
             new_adr = adr_dir / "0002-replacement.md"
             new_adr.write_text(
@@ -30,7 +30,7 @@ class AdrAcceptTests(unittest.TestCase):
             rc = main(
                 [
                     "--approver",
-                    "gfvioli",
+                    "alice",
                     "--pr",
                     "42",
                     "--date",
@@ -39,9 +39,9 @@ class AdrAcceptTests(unittest.TestCase):
                 ]
             )
             self.assertEqual(rc, 0)
-            self.assertIn("Accepted (2026-12-21, gfvioli; #42)", new_adr.read_text())
+            self.assertIn("Accepted (2026-12-21, alice; #42)", new_adr.read_text())
             self.assertIn(
-                "Superseded by [0002](0002-replacement.md) (2026-12-21, gfvioli; #42)",
+                "Superseded by [0002](0002-replacement.md) (2026-12-21, alice; #42)",
                 old_adr.read_text(),
             )
             idx = readme.read_text()
@@ -55,15 +55,15 @@ class AdrAcceptTests(unittest.TestCase):
             adr = adr_dir / "0001-initial.md"
             adr.write_text(
                 "# 0001\n\n"
-                "- **Status:** Accepted (2026-12-01, gfvioli; #1)\n\n"
+                "- **Status:** Accepted (2026-12-01, alice; #1)\n\n"
                 "## Amendment (2026-12-21, Proposed): tighten bound\n"
             )
 
-            rc = main(["--approver", "gfvioli", "--pr", "55", "--date", "2026-12-21", str(adr)])
+            rc = main(["--approver", "alice", "--pr", "55", "--date", "2026-12-21", str(adr)])
             self.assertEqual(rc, 0)
             txt = adr.read_text()
-            self.assertIn("- **Status:** Accepted (2026-12-01, gfvioli; #1)", txt)
-            self.assertIn("## Amendment (2026-12-21, gfvioli; #55): tighten bound", txt)
+            self.assertIn("- **Status:** Accepted (2026-12-01, alice; #1)", txt)
+            self.assertIn("## Amendment (2026-12-21, alice; #55): tighten bound", txt)
 
 
 if __name__ == "__main__":
