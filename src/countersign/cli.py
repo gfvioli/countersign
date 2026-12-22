@@ -267,8 +267,16 @@ def cmd_identity_import(args: argparse.Namespace) -> int:
 
     paths = config.default_paths()
     try:
-        if not presence.trust_anchor(paths).exists():
-            print("No presence trust anchor yet: setting up your human identity first (first-run bootstrap).")
+        try:
+            has_human = config.load_config(paths).human is not None
+        except config.ConfigError:
+            if paths.config_file.exists():
+                raise
+            has_human = False
+        if not has_human:
+            # First-run bootstrap without an anchor; with one (e.g. created by another tool), a
+            # presence proof against it. Either way this writes [human] before the import.
+            print("Setting up your human identity first (identity add human).")
             human.add_human(paths)
         else:
             proof, code = require_human("identity import", summary="migrate the legacy agent setup")

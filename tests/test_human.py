@@ -214,6 +214,32 @@ class AddHumanTests(unittest.TestCase):
         self.assertIn('scopes = ["alice/*", "alice/widgets"]', cfg)
         self.assertIn("[human]", cfg)
 
+    def test_an_anchor_written_by_another_tool_without_a_config(self) -> None:
+        # e.g. ledge-rs's clean-room unlock wrote the design 0005 anchor before countersign ran.
+        self.keygen(self.key, OLD)
+        self.anchor.parent.mkdir(parents=True)
+        original = f"alice@example.com {self.material(self.key)} other-tool-comment\n"
+        self.anchor.write_text(original)
+        self.anchor.chmod(0o600)
+        self.gh_state_write([self.material(self.key)])
+
+        code, out, prompts = self.run_on_pty([OLD])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(prompts, 1)  # the presence proof against the existing anchor
+        self.assertIn("trust anchor unchanged", out)
+        self.assertEqual(self.anchor.read_text(), original, "an existing anchor is never rewritten")
+        self.assertIn(f'signing_key = "{self.key}.pub"', self.config.read_text())
+
+        # A key the anchor doesn't hold proves nothing.
+        self.config.unlink()
+        other = self.keygen(self.home / ".ssh" / "id_other", NEW)
+        code, out, _ = self.run_on_pty([NEW], "--key", str(other))
+        self.assertEqual(code, 3, out)
+        self.assertFalse(self.config.exists())
+
+    def gh_state_write(self, keys: list[str]) -> None:
+        self.state.write_text(json.dumps({"keys": keys, "titles": []}))
+
     def test_a_broken_config_is_never_overwritten(self) -> None:
         self.config.parent.mkdir(parents=True)
         self.config.write_text("version = [")

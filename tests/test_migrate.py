@@ -144,6 +144,47 @@ class ImportTests(Base):
         self.assertEqual(out, "countersign token\n")
 
 
+class ImportCommandTests(Base):
+    """Which human step `identity import` runs first."""
+
+    def run_import(self) -> tuple[mock.Mock, mock.Mock, int]:
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+
+        from countersign import cli, human
+
+        result = migrate.ImportResult((), (), None)
+        with mock.patch.object(human, "add_human") as add, \
+                mock.patch.object(cli, "require_human", return_value=(object(), 0)) as req, \
+                mock.patch.object(migrate, "import_agents", return_value=result), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            code = cli.main(["identity", "import"])
+        return add, req, code
+
+    def test_without_a_human_identity_it_runs_identity_add_human(self) -> None:
+        # Covers both no anchor (bootstrap) and an anchor created by another tool (presence).
+        for setup in (lambda: self.paths.config_file.unlink(),  # no config
+                      lambda: self.paths.config_file.write_text("version = 1\n")):  # config without [human]
+            setup()
+            add, req, code = self.run_import()
+            self.assertEqual(code, 0)
+            add.assert_called_once()
+            req.assert_not_called()
+
+    def test_with_a_human_identity_it_asks_for_presence(self) -> None:
+        config.save_config(config.Config(human=config.Human("alice", "A", "a@e", "/k.pub")), self.paths)
+        add, req, code = self.run_import()
+        self.assertEqual(code, 0)
+        req.assert_called_once()
+        add.assert_not_called()
+
+    def test_a_broken_config_stops_the_import(self) -> None:
+        self.paths.config_file.write_text("version = [")
+        add, req, code = self.run_import()
+        self.assertEqual(code, 1)
+        add.assert_not_called()
+
+
 class DoctorTests(Base):
     def setUp(self) -> None:
         super().setUp()
