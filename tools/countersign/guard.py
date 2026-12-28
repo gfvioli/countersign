@@ -176,6 +176,7 @@ SHELL_RULES: tuple[ShellRule, ...] = (
             r"|presence\b"
             rf"|protect\b(?!{_REST}--plan\b)"
             rf"|(?:update|adopt){_REST}--from-source\b"
+            r"|eject\b"
             r"|init\b)"
         ),
         _HUMAN_ONLY_WHY,

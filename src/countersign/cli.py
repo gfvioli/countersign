@@ -120,6 +120,21 @@ def build_parser() -> argparse.ArgumentParser:
     ad.add_argument("--overwrite", action="store_true", help="replace conflicting content with countersign's")
     ad.add_argument("--dry-run", action="store_true", help="show the plan, write nothing")
 
+    up = sub.add_parser(
+        "update",
+        help="bring managed files to the installed countersign version (leaves changes uncommitted)",
+        description="Replaces managed content that is unchanged since the lock, reports (and keeps) "
+        "modified content, removes content no longer shipped, and writes the new lock and version. "
+        "Needs a clean working tree; it never commits.",
+    )
+    up.add_argument("--force", action="store_true", help="also replace locally modified managed content")
+    up.add_argument("--from-source", action="store_true",
+                    help="render from this checkout's src/countersign (countersign's own repository; human-only)")
+    st = sub.add_parser("status", help="installed vs pinned version, drift, pending changes, hooks")
+    st.add_argument("--json", action="store_true", help="machine-readable output")
+    ej = sub.add_parser("eject", help="make a managed path the project's own (human-only)")
+    ej.add_argument("path", help="a managed path, e.g. scripts/install-hooks.sh")
+
     doc = sub.add_parser("doctor", help="check tools, identities, keys, App installations and this repository")
     doc.add_argument("--identity", metavar="AGENT", help="check only this agent identity")
     doc.add_argument("--json", action="store_true", help="machine-readable output")
@@ -370,6 +385,90 @@ def cmd_adopt(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_update(args: argparse.Namespace) -> int:
+    from countersign import adopt, update
+
+    try:
+        root = adopt.repo_root()
+        version = None
+        if args.from_source:
+            src = root / "src" / "countersign"
+            if not (src / "templates").is_dir() or not (root / "pyproject.toml").is_file():
+                _err("update --from-source only works in a countersign checkout")
+                return EXIT_USAGE
+            proof, code = require_human("update --from-source", {"root": str(root)},
+                                        summary="render this checkout's templates into its live adapters")
+            if proof is None:
+                return code
+            import re
+
+            from countersign import templating
+
+            templating.use_source(src)
+            m = re.search(r'__version__ = "([^"]+)"', (src / "__init__.py").read_text())
+            version = m.group(1) if m else None
+        result = update.run_update(root, args.force, **({"version": version} if version else {}))
+    except (update.UpdateError, adopt.AdoptError) as exc:
+        _err(f"update: {exc}")
+        return EXIT_ERROR
+    except Exception as exc:  # noqa: BLE001 - TemplateError: report, nothing guessed
+        _err(f"update: {exc}")
+        return EXIT_ERROR
+    for c in result.changes:
+        if c.status != "unchanged":
+            print(f"  {c.status:16} {c.path}" + (f" [{c.block}]" if c.block else ""))
+    print(f"countersign {result.old_version} -> {result.new_version}: {len(result.written)} file(s) written")
+    if result.modified:
+        _err("update: locally modified managed content was kept (listed above). Move the change upstream or "
+             "into .countersign.toml, `countersign eject <path>` it, or re-run with --force.")
+    if result.written:
+        print("Review, then commit on a branch: `git agent commit -am \"chore(countersign): update to "
+              f"{result.new_version}\"` (agents) or `git commit -s -am ...` (humans), and open a PR.")
+    return EXIT_POLICY if result.modified else EXIT_OK
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    from countersign import adopt, update
+
+    try:
+        st = update.status(adopt.repo_root())
+    except (update.UpdateError, adopt.AdoptError) as exc:
+        _err(f"status: {exc}")
+        return EXIT_ERROR
+    if args.json:
+        print(json.dumps({
+            "tool_version": st.tool_version, "pinned_version": st.pinned_version, "hooks_active": st.hooks_active,
+            "drift": [{"path": c.path, "block": c.block, "status": c.status} for c in st.drift],
+            "pending": [{"path": c.path, "block": c.block, "status": c.status} for c in st.pending],
+        }, indent=2))
+    else:
+        print(f"countersign {st.tool_version} installed; repository pinned to {st.pinned_version}")
+        print(f"git hooks: {'active' if st.hooks_active else 'NOT active (run scripts/install-hooks.sh)'}")
+        for c in st.drift:
+            print(f"  drift    {c.path}" + (f" [{c.block}]" if c.block else "") + f" ({c.status})")
+        for c in st.pending:
+            print(f"  pending  {c.path}" + (f" [{c.block}]" if c.block else "") + f" ({c.status}; `countersign update`)")
+        if not st.drift and not st.pending:
+            print("managed content matches the installed version")
+    return EXIT_POLICY if st.drift else EXIT_OK
+
+
+def cmd_eject(args: argparse.Namespace) -> int:
+    from countersign import adopt, update
+
+    proof, code = require_human(f"eject {args.path}", {"path": args.path},
+                                summary="the project takes ownership; countersign stops updating it")
+    if proof is None:
+        return code
+    try:
+        project = update.eject(adopt.repo_root(), args.path)
+    except (update.UpdateError, adopt.AdoptError) as exc:
+        _err(f"eject: {exc}")
+        return EXIT_ERROR
+    print(f"ejected: {', '.join(project.ejected)}")
+    return EXIT_OK
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     from countersign import doctor
 
@@ -580,6 +679,12 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_override(args)
     if args.command == "adopt":
         return cmd_adopt(args)
+    if args.command == "update":
+        return cmd_update(args)
+    if args.command == "status":
+        return cmd_status(args)
+    if args.command == "eject":
+        return cmd_eject(args)
     if args.command == "exec":
         return cmd_exec(args)
     if args.command == "presence":

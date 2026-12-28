@@ -121,9 +121,20 @@ It records the installed version and one entry per non-ejected managed file, blo
 
 This is the "pull the skeleton's changes into my app" flow: `uv tool install …@vX`, then `countersign update --open-pr`, review, squash-merge.
 
+**As built (#17):**
+- `update` writes the changes into the working tree and stops. It prints the commit command for agents (`git agent commit`) and for humans (a signed `git commit -s`), because the tool can't reliably tell which one is running.
+- Branch creation, `--open-pr` and the migrations framework are #54. No migration is needed yet.
+- "Modified" means the content countersign owns differs from its lock hash. A modified file **keeps its old lock row**, so it stays flagged by `status` until it is resolved with `--force`, `eject`, or by moving the change upstream.
+- Content no longer shipped is removed only when unmodified. For a block, only the block is removed and the rest of the file stays. Hook entries of a dropped harness module are left for the human.
+- Exit codes: 3 when modified content was kept, 1 for errors.
+
 ### `countersign status`
 
-Prints the installed tool version, the repository's pinned version, drift (modified managed files and blocks), missing modules, and hook activation. `doctor` includes it.
+Prints the installed tool version, the repository's pinned version, drift (modified managed files and blocks), pending changes (what `update` would write), and hook activation. It exits 3 when there is drift. `doctor` will include it.
+
+### `countersign eject <path>`
+
+Records a managed path in `ejected` (`.countersign.toml`) and drops **only that path's** lock row. Every other row keeps its hash, so an eject never blesses an unrelated local modification. `update` then leaves the path alone. It is **human-only** (presence proof; the guard blocks agents), because it changes the protected policy file.
 
 ### Migrating the current repositories
 
