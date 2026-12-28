@@ -217,6 +217,7 @@ class HumanOnlyCommands(GuardTestCase):
             "countersign protect",
             "countersign protect --apply",
             "countersign update --from-source",
+            "countersign eject scripts/install-hooks.sh",
             "countersign init",
         ):
             self.assertBlocked(cmd, "human-only-command")

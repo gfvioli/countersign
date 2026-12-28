@@ -96,8 +96,17 @@ def selected(project: ProjectConfig) -> list[Entry]:
 # --- Rendering ---------------------------------------------------------------------------------
 
 
+_SOURCE_ROOT = None  # a checkout's src/countersign, set by `update --from-source` (human-only)
+
+
+def use_source(path) -> None:
+    """Render from `path` (a checkout's `src/countersign`) instead of the installed package."""
+    global _SOURCE_ROOT
+    _SOURCE_ROOT = path
+
+
 def _resource(name: str) -> str:
-    root = resources.files("countersign")
+    root = _SOURCE_ROOT if _SOURCE_ROOT is not None else resources.files("countersign")
     try:
         return root.joinpath(*name.split("/")).read_text(encoding="utf-8")
     except (FileNotFoundError, IsADirectoryError):
