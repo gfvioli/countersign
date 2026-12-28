@@ -62,7 +62,7 @@
     {
       "path": "tools/countersign/guard.py",
       "kind": "managed",
-      "sha256": "bdaa29bf28bcd6899a7203ea816d801c17425629db9bc99124592023fbdcf82f"
+      "sha256": "a0c032750e0a1315aca72bbe07757642dfd2fdea0f716269f3086f57ae6d288c"
     }
   ]
 }
