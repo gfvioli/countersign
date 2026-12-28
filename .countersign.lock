@@ -1,0 +1,68 @@
+{
+  "lock_version": 1,
+  "countersign": "0.1.0.dev0",
+  "files": [
+    {
+      "path": ".agents/hooks.json",
+      "kind": "entries",
+      "sha256": "d7d0bb484ec123abfba5355dbb6ab97122fc28608a9d94c481fb0a56ed747b4b"
+    },
+    {
+      "path": ".claude/settings.json",
+      "kind": "entries",
+      "sha256": "a832d84fdd05cb3904b7497e6113e4bd2921230bec8872571c84c37224848167"
+    },
+    {
+      "path": ".githooks/commit-msg",
+      "kind": "managed",
+      "sha256": "94ebf25fd453270a04930009e639a6ceb42f5f6b20fb8b4317861783c907c8ef"
+    },
+    {
+      "path": ".githooks/pre-push",
+      "kind": "managed",
+      "sha256": "4695f074a839930eae6f2ede850186dcc242ff81300b13709befaa2c4e15c7e8"
+    },
+    {
+      "path": ".github/CODEOWNERS",
+      "kind": "block",
+      "block": "maintainers",
+      "sha256": "0e08b0db6b5d0432722f8f448f608108ec0a16f62aa0edf33056fae76996dfd4"
+    },
+    {
+      "path": ".github/workflows/adr-accept.yml",
+      "kind": "managed",
+      "sha256": "461a0d841e3b160077939fde307e6d646388eb8ba0c0f0b112bc24237fa34fcf"
+    },
+    {
+      "path": ".pi/extensions/countersign.ts",
+      "kind": "managed",
+      "sha256": "c16a9cf0d77e18959d553817e0a887136861bae6c911b77d143c2698e960ab1e"
+    },
+    {
+      "path": "AGENTS.md",
+      "kind": "block",
+      "block": "core-rules",
+      "sha256": "5c0396426f34399c96eb1193fe2e5da3a4bc4e75eea2d0d8a927a2358884e8a3"
+    },
+    {
+      "path": "docs/adr/0000-template.md",
+      "kind": "managed",
+      "sha256": "3b96c6b24368e58d014ed389da6af4bd7e5f18d1faee30ea34f8465c1be23173"
+    },
+    {
+      "path": "scripts/install-hooks.sh",
+      "kind": "managed",
+      "sha256": "48a326d31fc384c30f12884664707e0f25aaa239052922d2d7b58b2b421d7d3a"
+    },
+    {
+      "path": "tools/countersign/accept.py",
+      "kind": "managed",
+      "sha256": "00c9c61204433ee3454f15b0c32eea53bc1104ce806e5b396f858b41af62f6c7"
+    },
+    {
+      "path": "tools/countersign/guard.py",
+      "kind": "managed",
+      "sha256": "bdaa29bf28bcd6899a7203ea816d801c17425629db9bc99124592023fbdcf82f"
+    }
+  ]
+}

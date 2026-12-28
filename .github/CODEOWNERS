@@ -1,0 +1,4 @@
+# countersign:begin maintainers (managed by countersign: change .countersign.toml or upstream, not here)
+# Every path needs a human maintainer's review; bots never count (design 0004 R6/R19).
+* @gfvioli
+# countersign:end maintainers

@@ -92,7 +92,7 @@ git() {
 | --- | --- |
 | `AGENTS.md` + `CLAUDE.md` | Single source of truth for operational rules, Architect/Implementer gates, issue/wave discipline, DCO + signed commits, bot PR protocol, and `<!-- SKELETON: ... -->` project slots (`CLAUDE.md` imports `@AGENTS.md`). |
 | `docs/status.md` | Concise (<100-line) live snapshot of `main` and milestone pointers. |
-| `docs/adr/` + `.github/workflows/adr-accept.yml` + `tools/adr/` | 3-tier ADR governance (`Proposed` → signed GraphQL `Accepted` commit upon human PR approval). |
+| `docs/adr/` + `.github/workflows/adr-accept.yml` + `tools/countersign/accept.py` | 3-tier ADR governance (`Proposed` → signed GraphQL `Accepted` commit upon human PR approval). |
 | `docs/design/` | Living subsystem design notes (`TEMPLATE.md`). |
 | `docs/sessions/` | Session logs with mandatory `## Handover` section for cross-session / cross-model continuity. |
 | `.githooks/` + `scripts/install-hooks.sh` | `commit-msg` (enforces DCO `Signed-off-by:` + Conventional Commits) and `pre-push` (blocks direct pushes to `main` after initial push and checks commit signatures). |

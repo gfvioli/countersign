@@ -1,0 +1,21 @@
+# countersign policy for this repository (design 0003). Reviewed like code; agents can't edit it.
+countersign = "0.1.0.dev0"
+modules = ["core", "adr", "harness:claude", "harness:pi", "harness:antigravity"]
+ejected = []
+
+[project]
+name = "countersign"
+default_branch = "main"
+maintainers = ["gfvioli"]
+
+[agents]
+accepted_bots = ["gfvioli-personal-piagent[bot]"]
+
+[guard]
+engine = "installed"
+extra_engines = []
+extra_protected_paths = []
+locked_paths = []
+
+[protect]
+required_checks = []

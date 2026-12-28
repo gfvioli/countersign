@@ -6,8 +6,6 @@ set -eu
 repo_root="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 cd "$repo_root"
 
-echo "==> ADR automation self-tests"
-python3 -m unittest discover -s tools/adr -p "test_*.py" -q
 
 # Probe with -version: a version-manager shim (mise, asdf) can be on PATH without a usable binary.
 if actionlint -version >/dev/null 2>&1 && [ -d .github/workflows ]; then
