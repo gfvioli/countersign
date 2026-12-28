@@ -15,8 +15,6 @@ Start every session by:
 
 @@{block:core-rules}
 
----
-
 ## 7. Project-specific invariants
 
 <!-- SKELETON: List 3–7 non-obvious invariants that are easy for an agent to break in this repository (e.g., frozen wire formats, trait conformance suites, audit hooks, strict license allowlists, UI screenshot commands). -->

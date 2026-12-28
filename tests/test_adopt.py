@@ -151,24 +151,29 @@ class AdoptTests(unittest.TestCase):
         self.assertEqual((policy.maintainers, policy.accepted_bots), (("alice",), ("acme-agent[bot]",)))
 
 
-class SelfAdoptionPreview(unittest.TestCase):
-    """What `countersign adopt --engine installed` changes in countersign's own repository: the
-    follow-up self-adoption PR must match this list."""
+class SelfAdoption(unittest.TestCase):
+    """countersign adopts itself (design 0003): every managed file, block and hook entry at the
+    repository root must match what the package's templates render for its own .countersign.toml.
+    A template change without the matching root change fails here; the human renders the root
+    copies (`countersign update --from-source`, #17) before merging."""
 
-    def test_countersign_root_against_its_templates(self) -> None:
-        project = parse_project({"countersign": "0.1.0", "project": {"name": "countersign", "maintainers": ["gfvioli"]},
-                                 "agents": {"accepted_bots": ["gfvioli-personal-piagent[bot]"]},
-                                 "guard": {"engine": "installed"}})
-        statuses = {a.entry.path: a.status for a in adopt.plan(ROOT, project, False).actions}
-        for path in (".githooks/commit-msg", ".githooks/pre-push", ".pi/extensions/countersign.ts",
-                     ".claude/settings.json", ".agents/hooks.json", "tools/countersign/guard.py",
-                     "docs/adr/0000-template.md", "scripts/install-hooks.sh"):
-            self.assertEqual(statuses[path], "unchanged", path)
-        self.assertEqual(statuses["AGENTS.md"], "update")  # the core-rules block is appended (markers)
-        self.assertEqual(statuses[".github/CODEOWNERS"], "create")
-        self.assertEqual(statuses["tools/countersign/accept.py"], "create")
-        self.assertEqual(statuses[".github/workflows/adr-accept.yml"], "conflict")  # path + approver default
+    def test_the_root_has_no_drift_from_the_templates(self) -> None:
+        from countersign.project import load_project
 
+        project = load_project(ROOT)
+        self.assertEqual(project.engine, "installed")
+        drift = {a.entry.path: a.status for a in adopt.plan(ROOT, project, True).actions
+                 if a.status not in ("unchanged", "keep")}
+        self.assertEqual(drift, {}, "root files differ from src/countersign/templates/")
+
+    def test_the_lock_matches_the_root(self) -> None:
+        from countersign.project import load_project
+
+        project = load_project(ROOT)
+        _, rows = t.parse_lock((ROOT / t.LOCK_FILE).read_text())
+        for a in adopt.plan(ROOT, project, True).actions:
+            if a.entry.kind != t.SEEDED:
+                self.assertEqual(rows[(a.entry.path, a.entry.block)].sha256, t.sha256(a.owned), a.entry.path)
 
 if __name__ == "__main__":
     unittest.main()

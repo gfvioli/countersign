@@ -122,6 +122,11 @@ class BlockTests(unittest.TestCase):
         self.assertIn("- project notes", updated)
         self.assertEqual(updated.replace("rules v2", "rules v1"), edited)
 
+    def test_seeded_agents_md_has_one_separator_after_the_block(self) -> None:
+        text = t.apply_block(None, self.e, t.render(self.e, self.p), self.p)
+        self.assertIn("---\n<!-- countersign:end core-rules -->\n\n## 7.", text)
+        self.assertNotIn("<!-- countersign:end core-rules -->\n\n---", text)
+
     def test_append_to_an_existing_file_without_markers(self) -> None:
         text = t.apply_block("# My project\n\nOwn rules.\n", self.e, "rules\n", self.p)
         self.assertTrue(text.startswith("# My project\n\nOwn rules.\n\n<!-- countersign:begin core-rules"))

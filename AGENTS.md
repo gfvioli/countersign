@@ -13,12 +13,13 @@ Start every session by:
 
 ---
 
+<!-- countersign:begin core-rules (managed by countersign: change .countersign.toml or upstream, not here) -->
 ## 1. Human authority & hard boundaries
 
 1. **Agents propose; the human approves and merges.**
    - Open pull requests for review; **never merge pull requests** (`gh pr merge` is blocked by harness hooks) and **never push directly to `main`**.
    - **Never spend money** (paid cloud resources, external paid APIs), **never publish packages or cut releases**, and **never cancel running CI workflows**.
-   - **Never weaken, bypass, or disable** git hooks (`--no-verify`), harness guardrails (`.agents/`, `.claude/`, `.pi/`, `tools/countersign/`, `src/countersign/guard.py`), linters, or security gates without explicit human approval.
+   - **Never weaken, bypass, or disable** git hooks (`--no-verify`), harness guardrails (`.agents/`, `.claude/`, `.pi/`, `tools/countersign/`, `.countersign.toml`), linters, or security gates without explicit human approval.
    - **Never print, log, or read private keys or tokens** (SSH keys, GitHub App credentials directories, cached tokens, the human's `gh` login, `.env`, or raw token values; `countersign guard paths` lists what the guard protects).
 2. **Consult before pivoting.**
    - Ask before starting unplanned work or switching tools/approaches (e.g., runtime, container engine, dependency choices), unless executing an explicitly pre-approved queue.
@@ -116,6 +117,7 @@ Separate **architectural design** from **code execution** using a mandatory desi
    - **Schemas / OpenAPI / Charts:** regenerate snapshots and validate against strict schemas locally whenever public interfaces or deploy configs change.
 
 ---
+<!-- countersign:end core-rules -->
 
 ## 7. Project-specific invariants
 
@@ -136,4 +138,5 @@ Separate **architectural design** from **code execution** using a mandatory desi
 - `scripts/check.sh`: canonical local verification entrypoint (format, lint, types, tests, policy checks).
 - `scripts/install-hooks.sh`: activates `.githooks/` (`commit-msg` DCO + Conventional Commits, `pre-push` `main` guard + signature check).
 - `src/countersign/guard.py`: the fail-closed L1 guard shared by Antigravity (`.agents/`), Claude Code (`.claude/`) and pi (`.pi/`). In this repository the adapters call the **installed** `countersign guard`, so editing the source never changes the live guard (design 0004, "R11: which guard is live"). `tools/countersign/guard.py` is the vendored copy that adopting repositories run, kept byte-identical (`cp src/countersign/guard.py tools/countersign/guard.py`). Changes take effect only after a human reinstalls countersign and restarts the session.
-- `tools/adr/accept.py`: automated 3-tier ADR acceptance and GitHub GraphQL signed-commit helper.
+- `tools/countersign/accept.py`: automated 3-tier ADR acceptance and GitHub GraphQL signed-commit helper (rendered from `src/countersign/accept.py`).
+- `.countersign.toml` / `.countersign.lock`: countersign's policy for this repository (it adopts itself, `engine = "installed"`) and the record of its managed files.

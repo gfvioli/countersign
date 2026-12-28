@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from accept import main
+from countersign.accept import main
 
 
 class AdrAcceptTests(unittest.TestCase):

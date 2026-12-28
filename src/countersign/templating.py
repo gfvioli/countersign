@@ -73,7 +73,7 @@ MANIFEST: tuple[Entry, ...] = (
     Entry("scripts/check.sh", SEEDED, "core", "templates/seeds/scripts/check.sh", executable=True),
     # adr
     Entry(".github/workflows/adr-accept.yml", MANAGED, "adr", "templates/managed/.github/workflows/adr-accept.yml"),
-    Entry("tools/countersign/accept.py", MANAGED, "adr", "pkg:accept.py"),
+    Entry("tools/countersign/accept.py", MANAGED, "adr", "pkg:accept.py", executable=True),
     Entry("docs/adr/0000-template.md", MANAGED, "adr", "templates/managed/docs/adr/0000-template.md"),
     Entry("docs/adr/README.md", SEEDED, "adr", "templates/seeds/docs/adr/README.md"),
     # harnesses
