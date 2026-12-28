@@ -1,0 +1,9 @@
+{
+  "matcher": "*",
+  "hooks": [
+    {
+      "type": "command",
+      "command": "python3 \"$CLAUDE_PROJECT_DIR/tools/countersign/guard.py\" claude-hook || exit 2"
+    }
+  ]
+}

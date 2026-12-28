@@ -132,6 +132,7 @@ Separate **architectural design** from **code execution** using a mandatory desi
 - `docs/design/`: living subsystem design notes.
 - `docs/sessions/`: archived session logs and cross-session `## Handover` briefs.
 - `src/countersign/` + `pyproject.toml`: the `uv tool` package (`countersign`, `git-agent`, `git-agent-commit`, `git-agent-push` entry points); `tests/` holds its unit tests.
+- `src/countersign/templates/` + `countersign/templating.py`: the managed files, blocks, hook entries and seeds that `countersign adopt` / `update` write into repositories (design 0003). Edit templates here, not the rendered copies at this repository's root.
 - `scripts/check.sh`: canonical local verification entrypoint (format, lint, types, tests, policy checks).
 - `scripts/install-hooks.sh`: activates `.githooks/` (`commit-msg` DCO + Conventional Commits, `pre-push` `main` guard + signature check).
 - `src/countersign/guard.py`: the fail-closed L1 guard shared by Antigravity (`.agents/`), Claude Code (`.claude/`) and pi (`.pi/`). In this repository the adapters call the **installed** `countersign guard`, so editing the source never changes the live guard (design 0004, "R11: which guard is live"). `tools/countersign/guard.py` is the vendored copy that adopting repositories run, kept byte-identical (`cp src/countersign/guard.py tools/countersign/guard.py`). Changes take effect only after a human reinstalls countersign and restarts the session.

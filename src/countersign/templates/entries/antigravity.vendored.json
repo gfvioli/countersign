@@ -1,0 +1,14 @@
+{
+  "PreToolUse": [
+    {
+      "matcher": "*",
+      "hooks": [
+        {
+          "type": "command",
+          "command": "python3 \"$(git rev-parse --show-toplevel 2>/dev/null || pwd)/tools/countersign/guard.py\" antigravity-hook || echo '{\"decision\":\"deny\",\"reason\":\"countersign guard could not run (failing closed). See AGENTS.md.\"}'",
+          "timeout": 10
+        }
+      ]
+    }
+  ]
+}
