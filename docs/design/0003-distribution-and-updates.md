@@ -83,7 +83,7 @@ accepted_bots = ["alice-agent[bot]"]       # agent authors the CI policy accepts
 engine = "vendored"                       # "installed" only for countersign itself (0004, "R11: which guard is live")
 extra_engines = ["tools/clean-room/wall.py"]   # project engines dispatched by tools/countersign/guard.py
 extra_protected_paths = []                 # repo-specific paths agents must never read or write (e.g. ".env")
-locked_paths = []                          # repo paths agents must never write (e.g. "CLEAN_ROOM.md", ".github/CODEOWNERS")
+locked_paths = []                          # repo paths agents write only under a signed override (e.g. "CLEAN_ROOM.md", ".github/CODEOWNERS")
 
 [protect]
 required_checks = []                       # project CI checks required alongside "countersign / policy" (0004)

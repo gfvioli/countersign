@@ -102,6 +102,22 @@ class GuardHonoursOverrides(unittest.TestCase):
         log = [json.loads(line) for line in (self.paths.state_dir / "audit.log").read_text().splitlines()]
         self.assertEqual((log[-1]["event"], log[-1]["rule"], log[-1]["id"]), ("override.used", "no-ci-cancel", oid))
 
+    def test_locked_paths_are_overridable_but_the_guard_is_not(self) -> None:
+        (self.repo / ".countersign.toml").write_text(
+            '[guard]\nextra_engines = ["tools/wall.py"]\nlocked_paths = ["CLEAN_ROOM.md"]\n')
+        self.ctx = guard.build_context(cwd=str(self.repo), home=str(self.home))
+
+        def rules(path: str) -> set[str]:
+            hits = guard.evaluate_tool_call("write", {"path": path, "content": "x"}, self.ctx)
+            return {h.rule_id for h in guard.apply_overrides(hits, self.ctx)}
+
+        self.assertEqual(rules("CLEAN_ROOM.md"), {"no-locked-path-change"})
+        self.grant(rule="no-locked-path-change")
+        self.assertEqual(rules("CLEAN_ROOM.md"), set())
+        for path in ("tools/wall.py", ".countersign.toml", ".githooks/pre-push"):
+            self.assertEqual(rules(path), {"no-guard-tampering"}, path)
+        self.assertIn("no-guard-tampering", self.blocked("cp CLEAN_ROOM.md tools/wall.py"))
+
     def test_all_repos(self) -> None:
         self.grant(repo="*")
         self.assertEqual(self.blocked(), set())

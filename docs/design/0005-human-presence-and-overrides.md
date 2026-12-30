@@ -71,7 +71,8 @@ countersign override <rule-id> --repo <owner/repo> --for 30m --reason "migrate c
   - The id is the first 16 hex digits of the payload's SHA-256. Timestamps are UTC `YYYY-MM-DDTHH:MM:SSZ`. `--repo` defaults to the `origin` remote's `owner/repo`. Paths follow `XDG_STATE_HOME` and `XDG_CONFIG_HOME`.
   - The guard checks overrides only for rules that fired. It verifies with `ssh-keygen -Y find-principals` and then `-Y verify`, and the principal must equal `created_by`. Each use is written to the audit log as `override.used`.
   - The file format is **shared with ledge-rs's clean-room lock** (`tools/clean-room/lock.py`, guarapiche-labs/ledge-rs#236), so either tool reads the other's overrides.
-  - Until #32 is decided, R11 (`no-guard-tampering`) is in the never-overridable list.
+  - Until #32 is decided, R11 (`no-guard-tampering`) is in the never-overridable list. It includes `[guard] extra_engines`.
+  - `[guard] locked_paths` have their own overridable rule, `no-locked-path-change` (#31), because they are project files, not part of the guard.
 
 An agent cannot forge an override (no key), extend one (`not_after` is signed), or reuse one elsewhere (rule and repository are signed). It can delete one, which only makes the guard stricter.
 
