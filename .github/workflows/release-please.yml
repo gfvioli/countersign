@@ -1,0 +1,42 @@
+name: release-please
+
+# Keeps a release PR open with the next version and CHANGELOG.md, built from the Conventional Commit
+# titles on main. When a human merges it, the next run creates the tag and the GitHub release.
+# Setup and the release steps: docs/guides/releasing.md.
+#
+# Runs as a dedicated release GitHub App, not GITHUB_TOKEN, so that CI runs on the release PR. The
+# App's key is in the `release` environment, which only main can use. Until the App is set up
+# (repository variable RELEASE_APP_CLIENT_ID), the job is skipped.
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: release-please
+    if: vars.RELEASE_APP_CLIENT_ID != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    steps:
+      - name: Mint a release App token for this repository
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-issues: write # release-please labels its PRs
+
+      - name: Open or update the release PR, or publish the merged one
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        with:
+          token: ${{ steps.app.outputs.token }}

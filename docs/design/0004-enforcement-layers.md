@@ -42,7 +42,7 @@ A rule is **covered** when L3 or L4 enforces it. Rules that can only run in L1 o
 | R10 | Required checks pass on the up-to-date branch | – | – | – | **`required_status_checks` (strict)** |
 | R11 | Managed files are not modified (lock matches base branch, except explicit `update`/`eject`/config renders) | **yes** (blocks agent writes to `.agents/`, `.claude/`, `.pi/`, `.githooks/`, the **live** guard, `.countersign.toml`, and `[guard] extra_engines`, never overridable; `[guard] locked_paths` under the separate, overridable rule `no-locked-path-change`; see "R11: which guard is live") | – | **yes** (evaluated from base branch) | – |
 | R12 | ADRs are never marked `Accepted` by hand | yes | – | **yes** (diff check, ignoring `adr-accept` commits) | – |
-| R13 | No releases or publishing by agents; release secrets isolated from branch workflows | yes | – | – | **tag ruleset: creating `v*` tags restricted to maintainers; publishing secrets stored in tag/reviewer-gated GitHub Environments, never repo-wide Actions secrets** |
+| R13 | No releases or publishing by agents; release secrets isolated from branch workflows | yes | – | – | **tag ruleset: creating `v*` tags restricted to maintainers and the release App, which tags only after a human merges its release PR ([releasing](../guides/releasing.md)); publishing secrets stored in tag/reviewer-gated GitHub Environments, never repo-wide Actions secrets** |
 | R14 | Agents never cancel or re-run CI | yes | – | – | App has `actions: read` only |
 | R15 | Agents never read credentials (SSH keys, App keys, token cache, `gh` login, git credentials) | **yes** | – | – | – (local only) |
 | R16 | Agents never use the human's `gh` login | **yes** (below) | – | – | – |
