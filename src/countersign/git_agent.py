@@ -20,6 +20,9 @@ the human. GitHub signs the bot's commits on push (`git agent-push`).
 Feature branches stay linear (`git agent-push` publishes single-parent commits only): `merge` is
 allowed only as `--ff-only` (or `--abort`/`--quit`), and `pull` only with `--rebase` or `--ff-only`.
 
+`commit` refuses changes to protected paths (see pathlock.py). The other subcommands replay existing
+commits, so `git agent-push` checks their result.
+
 Identity (design 0002): the countersign identity resolver picks the one agent whose scope covers
 the repository of Git's effective push remote; the bot's git name and email are derived from its
 GitHub App. There is never a fallback: without a countersign config (`countersign identity add
@@ -34,6 +37,7 @@ from dataclasses import dataclass
 
 from countersign import config as cs_config
 from countersign import identity as cs_identity
+from countersign import pathlock
 
 SUBCOMMANDS = ("commit", "rebase", "cherry-pick", "revert", "merge", "pull", "am")
 SIGNOFF_SUBCOMMANDS = ("commit", "revert", "cherry-pick")
@@ -130,6 +134,12 @@ def run(argv: list[str]) -> int:
     except IdentityError as exc:
         print(f"git agent: {exc}", file=sys.stderr)
         return exc.code
+    if sub == "commit":
+        try:
+            pathlock.check_commit(args, cs_identity.push_remote())
+        except pathlock.LockError as exc:
+            print(f"git agent: {exc}", file=sys.stderr)
+            return EXIT_POLICY
     # Identity comes only from the -c settings, never from inherited environment overrides.
     env = {k: v for k, v in os.environ.items() if k not in IDENTITY_ENV}
     env["SSH_AUTH_SOCK"] = ""
