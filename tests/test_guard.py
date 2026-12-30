@@ -406,13 +406,25 @@ class ProjectPolicy(GuardTestCase):
 
     def test_policy_file_and_locked_paths_are_write_protected(self) -> None:
         self.policy('[guard]\nlocked_paths = ["CLEAN_ROOM.md", ".github/CODEOWNERS", "tools/clean-room"]\n')
-        for rel in (".countersign.toml", "CLEAN_ROOM.md", ".github/CODEOWNERS", "tools/clean-room/wall.py"):
-            self.assertIn("no-guard-tampering", {h.rule_id for h in self.hits("write", {"path": rel, "content": "x"})}, rel)
+        for rel, rule in ((".countersign.toml", "no-guard-tampering"), ("CLEAN_ROOM.md", "no-locked-path-change"),
+                          (".github/CODEOWNERS", "no-locked-path-change"),
+                          ("tools/clean-room/wall.py", "no-locked-path-change")):
+            self.assertEqual({h.rule_id for h in self.hits("write", {"path": rel, "content": "x"})}, {rule}, rel)
             self.assertEqual(self.hits("read", {"path": rel}), [], rel)  # locked, not secret
-        self.assertBlocked("sed -i s/x/y/ CLEAN_ROOM.md", "no-guard-tampering")
+        self.assertBlocked("sed -i s/x/y/ CLEAN_ROOM.md", "no-locked-path-change")
         self.assertBlocked("echo '' > .countersign.toml", "no-guard-tampering")
         self.assertAllowed("cat CLEAN_ROOM.md")
         self.assertEqual(self.hits("write", {"path": "docs/CLEAN_ROOM.md", "content": "x"}), [])
+
+    def test_guard_paths_stay_tampering_when_also_locked(self) -> None:
+        """Listing a guard path (or a directory holding one) in locked_paths never makes it overridable."""
+        self.policy('[guard]\nextra_engines = ["tools/wall.py"]\n'
+                    'locked_paths = ["tools", ".githooks/pre-push", "NOTES.md"]\n')
+        for rel in ("tools/wall.py", "tools", ".githooks/pre-push"):
+            hits = self.hits("write", {"path": rel, "content": "x"})
+            self.assertEqual({h.rule_id for h in hits}, {"no-guard-tampering"}, rel)
+        self.assertBlocked("rm -rf tools", "no-guard-tampering")
+        self.assertBlocked("rm NOTES.md", "no-locked-path-change")
 
     def test_engines_must_also_allow_the_call(self) -> None:
         seen = self.tmp / "seen.json"

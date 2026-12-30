@@ -19,10 +19,11 @@ It checks every agent tool call against the hard boundaries in AGENTS.md:
                              paths the configs *add*; raw tokens are never printed.
   - no-guard-tampering (R11): the live guard, the harness adapters, git hooks, countersign's user
                              config/state and its installation are never written by an agent.
+  - no-locked-path-change:   the repository's own `[guard] locked_paths` in `.countersign.toml` are
+                             not written without a signed `countersign override` for this rule.
   - no-adr-manual-accept:    ADRs and amendments start Proposed; adr-accept.yml marks them Accepted.
   - project-engine:          every `[guard] extra_engines` entry in `.countersign.toml` must also
-                             allow the call (`check-tool` protocol); `[guard] locked_paths` are
-                             write-protected like the adapters.
+                             allow the call (`check-tool` protocol).
 
 Protection never depends on configuration being present or intact: the fixed roots are built in,
 and configuration (`~/.config/countersign/config.toml`, the repository's `.countersign.toml`, legacy
@@ -404,6 +405,7 @@ class Context:
     repo_root: str | None = None
     secret_paths: tuple[str, ...] = ()  # absolute; never read or written
     write_paths: tuple[str, ...] = ()  # absolute; never written
+    locked_paths: tuple[str, ...] = ()  # absolute; written only under a signed override
     engines: tuple[str, ...] = ()  # absolute; project engines dispatched after the built-in rules
     notes: tuple[str, ...] = field(default=())
 
@@ -509,6 +511,7 @@ def build_context(cwd: str | None = None, home: str | None = None) -> Context:
     secret = [os.path.join(home, rel) for rel in FIXED_SECRET_ROOTS]
     write = [os.path.join(home, rel) for rel in FIXED_SELF_ROOTS]
     engines: list[str] = []
+    locked: list[str] = []
 
     user_cfg = _read_toml(Path(home, ".config", "countersign", "config.toml"))
     secret += [_norm(p, home, home) for p in _string_list(user_cfg.get("guard"), "extra_protected_paths")]
@@ -524,7 +527,7 @@ def build_context(cwd: str | None = None, home: str | None = None) -> Context:
         secret += [_norm(p, repo_root, home) for p in _string_list(guard_cfg, "extra_protected_paths")]
         engines = [_norm(p, repo_root, home) for p in _string_list(guard_cfg, "extra_engines")]
         write += engines
-        write += [_norm(p, repo_root, home) for p in _string_list(guard_cfg, "locked_paths")]
+        locked = [_norm(p, repo_root, home) for p in _string_list(guard_cfg, "locked_paths")]
         live = live_engine_dir()
         if live == repo_root or live.startswith(repo_root + os.sep):
             # A vendored guard inside the repository is the live guard (adopting repositories).
@@ -532,6 +535,11 @@ def build_context(cwd: str | None = None, home: str | None = None) -> Context:
             # the in-repo copy is ordinary source and stays editable (design 0004 R11).
             write.append(live)
             notes.append(f"live guard: {live}")
+        # A locked path that is, is inside, or contains a guard path keeps the guard's protection:
+        # an override for locked paths must never reach the guard itself.
+        guarded = [p for p in locked if _under(p, tuple(write)) or any(_under(w, (p,)) for w in write)]
+        locked = [p for p in locked if p not in guarded]
+        write += guarded
 
     return Context(
         home=home,
@@ -539,6 +547,7 @@ def build_context(cwd: str | None = None, home: str | None = None) -> Context:
         repo_root=repo_root,
         secret_paths=tuple(dict.fromkeys(secret)),
         write_paths=tuple(dict.fromkeys(write)),
+        locked_paths=tuple(dict.fromkeys(locked)),
         engines=tuple(dict.fromkeys(engines)),
         notes=tuple(notes),
     )
@@ -586,6 +595,10 @@ _SECRET_WHY = (
 _TAMPER_WHY = (
     "Never modify the live guard, harness adapters, git hooks, or countersign's config, state or "
     "installation (design 0004 R11). Changes to them go through a human."
+)
+_LOCKED_WHY = (
+    "This path is in `[guard] locked_paths` in .countersign.toml. A human edits it, or allows "
+    "changes for a while with `countersign override no-locked-path-change` (design 0005)."
 )
 
 
@@ -671,11 +684,15 @@ def _check_shell(cmd: str, ctx: Context) -> list[Violation]:
             )
             seen.add("no-secret-key-access")
 
-    write_re = _mention_pattern(ctx.write_paths, ctx)
-    if write_re and "no-guard-tampering" not in seen and write_re.search(cmd):
-        hit = _tampering_segment(cmd, write_re)
-        if hit:
-            hits.append(Violation("no-guard-tampering", _TAMPER_WHY, hit))
+    for rule_id, why, paths in (
+        ("no-guard-tampering", _TAMPER_WHY, ctx.write_paths),
+        ("no-locked-path-change", _LOCKED_WHY, ctx.locked_paths),
+    ):
+        write_re = _mention_pattern(paths, ctx)
+        if write_re and rule_id not in seen and write_re.search(cmd):
+            hit = _tampering_segment(cmd, write_re)
+            if hit:
+                hits.append(Violation(rule_id, why, hit))
     return hits
 
 
@@ -741,6 +758,8 @@ def _check_paths_and_args(tool: str, args: dict, ctx: Context, is_shell: bool) -
             return [Violation("no-secret-key-access", _SECRET_WHY, raw_path)]
         if is_write and _under(path, ctx.write_paths):
             hits.append(Violation("no-guard-tampering", _TAMPER_WHY, raw_path))
+        elif is_write and _under(path, ctx.locked_paths):
+            hits.append(Violation("no-locked-path-change", _LOCKED_WHY, raw_path))
         if is_write:
             hits.extend(_check_adr_write(raw_path, path, args))
 
@@ -1027,6 +1046,10 @@ def _print_paths() -> None:
     print("never written:")
     for p in ctx.write_paths:
         print(f"  {p}")
+    if ctx.locked_paths:
+        print("written only under a signed override (no-locked-path-change):")
+        for p in ctx.locked_paths:
+            print(f"  {p}")
     if ctx.engines:
         print("project engines:")
         for p in ctx.engines:
