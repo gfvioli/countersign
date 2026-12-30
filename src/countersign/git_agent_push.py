@@ -12,6 +12,7 @@ How it works:
   1. Refuses `main` / `master` (feature branches only).
   2. Finds trailing unsigned `[bot]` commits on `HEAD` above the remote base (`origin/<branch>`
      or `origin/main`). Already-signed parent commits are preserved untouched.
+     Refuses them when they change protected paths (see pathlock.py).
   3. Uploads only changed blobs + builds the new Git tree on GitHub via `base_tree`, preserving
      exact modes (`100644`, `100755`, `120000`) and file deletions, and asserts Merkle equality:
      `github_tree_sha == local_tree_sha`.
@@ -32,6 +33,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from countersign import pathlock
 from countersign.git_agent import BotIdentity, IdentityError, resolve_bot
 from countersign.identity import push_remote
 
@@ -176,6 +178,12 @@ class GitHubGitClient:
             if exc.code == 404:
                 return 404, {}
             raise AgentPushError(f"GitHub API {method} {path} -> HTTP {exc.code}: {err_body}") from exc
+
+    def default_branch(self) -> str:
+        code, data = self.request("GET", "")
+        if code != 200 or not data.get("default_branch"):
+            raise AgentPushError("Cannot read the repository's default branch from GitHub.")
+        return str(data["default_branch"])
 
     def get_branch_oid(self, branch: str) -> str | None:
         quoted = urllib.parse.quote(branch, safe="/")
@@ -420,6 +428,13 @@ def run(argv: list[str]) -> int:
         git("branch", f"--set-upstream-to={a.remote}/{branch}", branch)
         print(f"Updated {a.remote}/{branch} -> {head_sha[:8]}.")
         return 0
+
+    # Protected paths come from the default branch, whatever --base says: otherwise a branch could
+    # name one of the agent's own branches as its base and unlock itself.
+    try:
+        pathlock.check_push(resolve_base_ref(a.remote, gh.default_branch()), anchor_sha, unsigned)
+    except pathlock.LockError as exc:
+        raise AgentPushError(str(exc)) from None
 
     if not gh.commit_exists(anchor_sha):
         raise AgentPushError(

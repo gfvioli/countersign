@@ -105,6 +105,22 @@ class GitAgentTests(unittest.TestCase):
         self.assert_bot_unsigned("HEAD")
         self.assert_no_sign_attempts()
 
+    def test_commit_refuses_protected_paths(self) -> None:
+        (self.repo / ".countersign.toml").write_text(
+            'countersign = "0.1.0"\n[project]\nname = "widgets"\nmaintainers = ["alice"]\n'
+            '[guard]\nlocked_paths = ["LOCKED.md"]\n'
+        )
+        self.git("add", ".countersign.toml")
+        self.human_commit("base")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        before = self.fmt("HEAD", "%H")
+        (self.repo / "LOCKED.md").write_text("x")
+        self.git("add", "LOCKED.md")
+        res = self.agent("commit", "-m", "feat: x", check=False)
+        self.assertEqual(res.returncode, 3, res.stderr)
+        self.assertIn("LOCKED.md [no-locked-path-change]", res.stderr)
+        self.assertEqual(self.fmt("HEAD", "%H"), before)
+
     def test_rebase_rewrites_committer_to_bot_without_signing(self) -> None:
         self.human_commit("base")
         self.git("checkout", "-q", "-b", "feat")
