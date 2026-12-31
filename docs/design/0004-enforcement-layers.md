@@ -65,7 +65,7 @@ A rule is **covered** when L3 or L4 enforces it. Rules that can only run in L1 o
 | Any bot not in `accepted_bots` (other than `github-actions[bot]` on `docs/adr/**`) | any | any | unknown agent | **fail** ("add it to `.countersign.toml` in a separate PR") |
 | any | any | false | unverified | **fail** |
 
-Two rows the table leaves implicit are decided as follows. A human commit rewritten by another human (a maintainer rebasing a contributor's PR) passes and is noted. A commit whose author email isn't linked to any GitHub account fails as **unattributable**. Bots are recognized by `type: Bot` or the `[bot]` suffix. The changed files (for the ADR-acceptance row) and the ADR diffs (R12) come from the local checkout (`git diff-tree`, `git show`), not from per-commit API calls, so a 250-commit PR costs at most three API calls. `policy.py` takes the base branch's `.countersign.toml` as an explicit `--base-policy` file. Without it, no bot is accepted.
+Two rows the table leaves implicit are decided as follows. A human commit rewritten by another human (a maintainer rebasing a contributor's PR) passes and is noted. A commit whose author email isn't linked to any GitHub account fails as **unattributable**. Bots are recognized by `type: Bot` or the `[bot]` suffix. The changed files (for the ADR-acceptance row) and the ADR diffs (R12) come from the local checkout (`git diff-tree`, `git show`), not from per-commit API calls, so a 250-commit PR costs at most three API calls. `policy.py` reads the base branch's `.countersign.toml` from the base commit. Without one, no bot is accepted.
 
 The check writes a job summary: one row per commit (sha, class, author, committer, verification reason). This is the per-PR provenance record, and it stays retrievable after the squash through `refs/pull/<n>/head`.
 
@@ -155,6 +155,13 @@ How it interacts with R1 and R6:
 
 - `.github/workflows/countersign.yml` (managed) runs on `pull_request` with `permissions: contents: read, pull-requests: read`.
 - **Tamper-resistant evaluation from base:** the workflow checks out `github.event.pull_request.base.sha` to obtain the trusted `tools/countersign/policy.py`, `.countersign.toml` (`accepted_bots`, `maintainers`, `ejected`), and baseline `.countersign.lock`, and fetches `github.event.pull_request.head.sha` to inspect the PR's commits and tree diff. A PR therefore cannot spoof a green check by editing `policy.py` or rewriting `.countersign.lock` hashes in place. Under R11, managed files and `.countersign.lock` may differ from the base branch only when `.countersign.toml` updates `countersign = "<version>"`, `modules`, `ejected`, or rendered template variables (or inside `countersign` itself when `src/countersign/templates/` is updated in sync), and the job summary calls out any managed-file update explicitly for the human reviewer.
+- **As built (#19):**
+  - Module `ci`. Two jobs: `countersign / policy` (the required check) and `countersign / guard`, which runs the PR's vendored guard on known good and bad calls. The policy job never runs PR code.
+  - The job reads `policy.py` and `accepted_bots` from the base commit. Drift is measured from the merge base, so an update merged into the base later is not blamed on the PR.
+  - Managed content that changes must match the PR's lock, and is allowed only when `.countersign.toml` changes the version, `modules`, `ejected`, `[project]` or `[guard] engine`. In countersign's own repository (engine `installed` and the template source present on the base) a matching lock is enough, because its tests compare the root with the templates.
+  - The summary lists updated managed files and changes to adapters, `.countersign.toml`, `extra_engines` and `locked_paths`. These are notes, not failures: CI cannot see a local override, and a code owner reviews the PR.
+  - When the base has no `policy.py` yet, the job passes with a notice. A PR cannot cause this, because the script is read from the base.
+  - **Limit:** for `pull_request`, GitHub runs the workflow file from the PR, so a PR can weaken `countersign.yml` itself. The required code-owner review covers this.
 - Fork PRs work, because all inputs are readable with the read-only token. The check never needs secrets, and nothing runs on `pull_request_target`, so fork code never runs with write access.
 
 ### Harness coverage

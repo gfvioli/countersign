@@ -31,7 +31,12 @@
     {
       "path": ".github/workflows/adr-accept.yml",
       "kind": "managed",
-      "sha256": "461a0d841e3b160077939fde307e6d646388eb8ba0c0f0b112bc24237fa34fcf"
+      "sha256": "f56389e8f962a3cba6115eef1854ea7347019d142372c07289e19d5d815a3d86"
+    },
+    {
+      "path": ".github/workflows/countersign.yml",
+      "kind": "managed",
+      "sha256": "166b709fa89cfc53e71447cadc1c1367525490efae06dfc0d2998722ad672827"
     },
     {
       "path": ".pi/extensions/countersign.ts",
@@ -63,6 +68,11 @@
       "path": "tools/countersign/guard.py",
       "kind": "managed",
       "sha256": "7475834dc9baf0d9ce8019fafe6487d027f6ae81b0c404eda2d5600de1c74e1c"
+    },
+    {
+      "path": "tools/countersign/policy.py",
+      "kind": "managed",
+      "sha256": "00343b65d657a2299c8a8b49afd75408c0fbcc69b8f6dd61717be31b087d427b"
     }
   ]
 }

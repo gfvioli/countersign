@@ -2,7 +2,7 @@
 agents cannot write it (guard R11), and CI evaluates it from the base branch (#19).
 
     countersign = "0.1.0"
-    modules = ["core", "adr", "harness:claude", "harness:pi", "harness:antigravity"]
+    modules = ["core", "adr", "ci", "harness:claude", "harness:pi", "harness:antigravity"]
     ejected = []
 
     [project]
@@ -34,7 +34,7 @@ from pathlib import Path
 from countersign.config import OWNER_RE
 
 POLICY_FILE = ".countersign.toml"
-MODULES = ("core", "adr", "harness:claude", "harness:pi", "harness:antigravity")
+MODULES = ("core", "adr", "ci", "harness:claude", "harness:pi", "harness:antigravity")
 DEFAULT_MODULES = MODULES
 ENGINES = ("vendored", "installed")
 _VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:[.-]?(?:dev|a|b|rc)\d*)?$")
