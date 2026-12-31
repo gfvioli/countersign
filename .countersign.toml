@@ -9,7 +9,7 @@ default_branch = "main"
 maintainers = ["gfvioli"]
 
 [agents]
-accepted_bots = ["gfvioli-personal-piagent[bot]"]
+accepted_bots = ["gfvioli-personal-piagent[bot]", "countersign-release-please[bot]"]
 
 [guard]
 engine = "installed"
