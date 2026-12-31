@@ -1,0 +1,18 @@
+{
+  "signoff": "countersign-release-please[bot] <375633688+countersign-release-please[bot]@users.noreply.github.com>",
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "packages": {
+    ".": {
+      "release-type": "simple",
+      "package-name": "countersign",
+      "include-component-in-tag": false,
+      "initial-version": "0.1.0",
+      "bump-minor-pre-major": true,
+      "extra-files": [
+        { "type": "generic", "path": "src/countersign/__init__.py" },
+        { "type": "toml", "path": ".countersign.toml", "jsonpath": "$.countersign" },
+        { "type": "json", "path": ".countersign.lock", "jsonpath": "$.countersign" }
+      ]
+    }
+  }
+}

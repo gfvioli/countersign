@@ -134,7 +134,7 @@ class UpdateTests(Base):
         self.assertIn("not clean", str(ctx.exception))
         (self.repo / "dirty.txt").unlink()
         (self.repo / ".countersign.toml").write_text(self.read(".countersign.toml").replace(
-            'countersign = "0.1.0.dev0"', 'countersign = "9.9.9"'))
+            f'countersign = "{update.__version__}"', 'countersign = "9.9.9"'))
         self.commit("pin the future")
         with self.assertRaises(update.UpdateError) as ctx:
             update.run_update(self.repo)
