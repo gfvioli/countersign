@@ -1,5 +1,5 @@
 {
-  "signoff": "countersign-release-please[bot] <374565658+countersign-release-please[bot]@users.noreply.github.com",
+  "signoff": "countersign-release-please[bot] <374565658+countersign-release-please[bot]@users.noreply.github.com>",
   "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
   "packages": {
     ".": {
