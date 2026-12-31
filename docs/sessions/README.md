@@ -5,3 +5,4 @@ Historical session logs live here so [`docs/status.md`](../status.md) stays unde
 | Date | Session | Harness / Role | Highlights |
 | --- | --- | --- | --- |
 | 2026-12-21 → 22 | [1](2026-12-21-session-1.md) | pi + Claude Opus / Architect + Implementer | countersign created; waves 1–2 (identities, presence, guard) merged; maintainer migrated; wave 3 templates and adopt in review |
+| 2026-12-28 → 31 | [2](2026-12-31-session-2.md) | pi + Claude Opus 5.6 / Architect + Implementer | Commit/push lock and release-please merged; CI policy workflow and setup guide in review |
