@@ -102,7 +102,7 @@ def load_policy(root: Path, ref: str) -> ProjectConfig | None:
     try:
         return parse_project(tomllib.loads(_git(root, "cat-file", "blob", state[1]).decode("utf-8")))
     except (ProjectConfigError, tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
-        raise LockError(f"{POLICY_FILE} on {ref} cannot be read ({exc}); a human fixes it") from None
+        raise LockError(f"{POLICY_FILE} on {ref} cannot be used: {exc}") from None
 
 
 def _under(path: str, roots: Iterable[str]) -> bool:

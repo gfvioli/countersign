@@ -101,7 +101,10 @@ def parse_project(data: dict) -> ProjectConfig:
     modules = _strings(data, "modules", "") if "modules" in data else DEFAULT_MODULES
     unknown = [m for m in modules if m not in MODULES]
     if unknown:
-        raise ProjectConfigError(f"unknown modules {unknown}; known: {', '.join(MODULES)}")
+        raise ProjectConfigError(
+            f"unknown modules {unknown}; known: {', '.join(MODULES)}. If they are spelled correctly, this countersign "
+            "is older than the repository's policy: a human runs `uv tool install --reinstall "
+            "git+https://github.com/gfvioli/countersign`")
     if "core" not in modules:
         raise ProjectConfigError("the 'core' module cannot be removed")
     ejected = tuple(_repo_path(p, "ejected") for p in _strings(data, "ejected", ""))
