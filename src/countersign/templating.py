@@ -63,6 +63,8 @@ MANIFEST: tuple[Entry, ...] = (
           seed="templates/seeds/AGENTS.md"),
     Entry(".github/CODEOWNERS", BLOCK, "core", "templates/blocks/.github/CODEOWNERS/maintainers.txt",
           block="maintainers"),
+    Entry("CONTRIBUTING.md", BLOCK, "core", "templates/blocks/CONTRIBUTING.md/contributing.md", block="contributing",
+          seed="templates/seeds/CONTRIBUTING.md"),
     Entry(".gitignore", BLOCK, "core", "templates/blocks/gitignore/local.txt", block="local"),
     Entry("CLAUDE.md", SEEDED, "core", "templates/seeds/CLAUDE.md"),
     Entry(".github/pull_request_template.md", SEEDED, "core", "templates/seeds/.github/pull_request_template.md"),

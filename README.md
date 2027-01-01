@@ -51,6 +51,7 @@ Some commands are **human-only**: they ask for your signing key's passphrase in 
 | `AGENTS.md` (one marked section), `CLAUDE.md` | The working rules agents read |
 | `tools/countersign/`, `.claude/`, `.pi/`, `.agents/` | The guard and its connection to each agent tool |
 | `.githooks/` | Checks for sign-offs, commit messages and pushes to `main` |
+| `CONTRIBUTING.md` (one marked section) | How people and their agents contribute |
 | `.github/CODEOWNERS` (one marked section) | Requires review from human maintainers |
 | `.github/workflows/` | Policy checks on every pull request, and marking architecture decisions as accepted once a maintainer approves them |
 | `docs/`, `scripts/check.sh` | Starting points that are yours to change |
@@ -65,6 +66,6 @@ Some commands are **human-only**: they ask for your signing key's passphrase in 
 
 ## Developing countersign
 
-Run `./scripts/check.sh` before opening a pull request. The rules for agents and humans are in [AGENTS.md](AGENTS.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md). The rules agents follow are in [AGENTS.md](AGENTS.md).
 
 Licensed under the [Apache License 2.0](LICENSE).
