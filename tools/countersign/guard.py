@@ -1035,6 +1035,8 @@ def _print_rules() -> None:
         if r.id not in listed:
             listed.add(r.id)
             print(f"{r.id:24} {r.why}")
+    print(f"{'no-locked-path-change':24} {_LOCKED_WHY}")
+    print(f"{'project-engine':24} Every `[guard] extra_engines` entry in .countersign.toml must also allow the call.")
     print(f"{'no-adr-manual-accept':24} Never mark ADRs Accepted by hand; adr-accept.yml owns acceptance.")
 
 
