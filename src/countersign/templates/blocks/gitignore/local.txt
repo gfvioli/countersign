@@ -1,0 +1,2 @@
+# Handover notes between agent sessions: local, never committed
+HANDOVER.local.md

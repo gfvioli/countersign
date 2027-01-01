@@ -6,7 +6,7 @@ You are working on **<PROJECT_NAME>** — <one-sentence project purpose, core st
 ## Session startup checklist
 
 Start every session by:
-1. Reading [docs/status.md](docs/status.md) (concise snapshot of `main`, active decisions, and milestone pointers) and the **`## Handover`** section of the latest log in [docs/sessions/](docs/sessions/README.md).
+1. Reading [docs/status.md](docs/status.md) (concise snapshot of `main`, active decisions, and milestone pointers) and `HANDOVER.local.md` if it exists (local notes from the previous session).
 2. Checking open pull requests for unanswered review comments (including inline review threads) and merge conflicts (`gh pr list --json number,title,mergeable,reviewDecision`).
 3. Confirming local git and harness hooks are active (`./scripts/install-hooks.sh` if `git config --get core.hooksPath` is not `.githooks`).
 <!-- SKELETON: If this repo has an additional rule-zero policy (e.g. CLEAN_ROOM.md or regulatory wall), add it here as step 0. -->
@@ -50,7 +50,7 @@ Separate **architectural design** from **code execution** using a mandatory desi
 2. **Three-tier documentation hygiene (no status sprawl).**
    - `AGENTS.md`: evergreen operational rules and codebase map only.
    - `docs/status.md`: concise (<100 lines) live snapshot of `main` and active milestone pointers.
-   - `docs/sessions/YYYY-MM-DD-session-N.md`: append-only session logs ending with a **`## Handover`** section (state on `main`, exact next wave, human gates, and gotchas) so any agent harness or model can pick up seamlessly.
+   - `HANDOVER.local.md`: local notes for the next session (where work stopped, exact next steps, human gates, and gotchas), overwritten at the end of each session so any agent harness or model can pick up seamlessly. Git ignores it: **never commit it**, and put anything others need in an issue, an ADR, a design note, or this file.
 3. **Conflict-free waves & no stacked PRs.**
    - Always branch from up-to-date `main` (`git checkout main && git pull --ff-only`).
    - Group concurrent autonomous work into **orthogonal waves of 2–4 PRs** touching disjoint modules/files rather than opening 15–20 overlapping PRs that thrash lockfiles, schemas, and CI minutes. Land foundational core/trait changes before fanning out to downstream consumers.
@@ -122,7 +122,11 @@ Separate **architectural design** from **code execution** using a mandatory desi
 ## 7. Project-specific invariants
 
 <!-- SKELETON: List 3–7 non-obvious invariants that are easy for an agent to break in this repository (e.g., frozen wire formats, trait conformance suites, audit hooks, strict license allowlists, UI screenshot commands). -->
-- *Example:* `<Fill in repo-specific invariant 1>`
+- **Managed content moves together.** A change to a template, `guard.py`, `accept.py` or `policy.py` must update its rendered copy at the root **and** its hash in `.countersign.lock` in the same PR. Re-run `check.sh` after every rebase: two PRs that pass alone can break `main` together (#56).
+- **Never run human-only code from source** (`update --from-source`, `eject`, `override`, `identity add` and similar) through Python or a script. The guard cannot see it, and doing it breaks the trust model.
+- **The guard matches protected file names anywhere in a writing command,** including heredocs and scratch copies. Use the edit tool, or put commit, PR and issue text in a file.
+- **The maintainer cannot approve a PR after pushing to it.** When a PR needs an edit only a human can make (for example to `.countersign.toml`), the agent pushes a commit after the human's.
+- **Versions are changed only by release-please.** Development versions are written `X.Y.Z-devN` ([releasing](docs/guides/releasing.md)).
 
 ---
 
@@ -132,7 +136,6 @@ Separate **architectural design** from **code execution** using a mandatory desi
 - `docs/status.md`: concise live state on `main`, active decisions, and milestone pointers.
 - `docs/adr/`: immutable Architecture Decision Records (`Proposed` → auto-`Accepted` on PR approval).
 - `docs/design/`: living subsystem design notes.
-- `docs/sessions/`: archived session logs and cross-session `## Handover` briefs.
 - `src/countersign/` + `pyproject.toml`: the `uv tool` package (`countersign`, `git-agent`, `git-agent-commit`, `git-agent-push` entry points); `tests/` holds its unit tests.
 - `src/countersign/templates/` + `countersign/templating.py`: the managed files, blocks, hook entries and seeds that `countersign adopt` / `update` write into repositories (design 0003). Edit templates here, not the rendered copies at this repository's root.
 - `scripts/check.sh`: canonical local verification entrypoint (format, lint, types, tests, policy checks).
