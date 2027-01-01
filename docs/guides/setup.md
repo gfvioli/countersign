@@ -88,7 +88,7 @@ An App can only be installed on repositories of the account that owns it, unless
 
 1. Alice forks the repository to `alice/countersign`. Her App is installed there, because she created it with `--owner alice`.
 2. In a clone of the fork, with the original as the `upstream` remote, her agent uses `git agent commit` and `git agent-push`. The commits are `Verified` as `alice-agent[bot]`.
-3. Alice opens the pull request with the command that `git agent-push` prints. Whether her agent can open it itself is [still being tested](https://github.com/gfvioli/countersign/issues/20).
+3. Alice opens the pull request herself, with the command that `git agent-push` prints. GitHub does not let her agent open it, because its App is not installed on the original repository.
 4. Before her agent's commits are accepted, a maintainer adds `alice-agent[bot]` to `accepted_bots` in `.countersign.toml`, in a separate pull request.
 
 ## Keeping up to date
