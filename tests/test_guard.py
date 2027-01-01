@@ -6,6 +6,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -389,6 +390,20 @@ class GuardTampering(GuardTestCase):
         self.assertNotIn(str(vendored), self.ctx.write_paths)
         self.assertEqual(self.hits("write", {"path": "tools/countersign/guard.py", "content": "x"}), [])
         self.assertTrue(self.hits("write", {"path": f"{installed}/guard.py", "content": "x"}))
+
+
+class RulesListing(unittest.TestCase):
+    def test_every_rule_the_guard_can_report_is_listed(self) -> None:
+        """`countersign override` sends people to `guard rules` for rule ids (#63)."""
+        source = Path(guard.__file__).read_text()
+        ids = set(re.findall(r'"(no-[a-z-]+|human-only-command|project-engine)"', source))
+        self.assertGreater(len(ids), 12)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            guard.main(["rules"])
+        listed = [line.split()[0] for line in out.getvalue().splitlines()]
+        self.assertEqual(set(listed), ids)
+        self.assertEqual(len(listed), len(set(listed)))
 
 
 class ProjectPolicy(GuardTestCase):
