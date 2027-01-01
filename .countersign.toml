@@ -1,5 +1,5 @@
 # countersign policy for this repository (design 0003). Reviewed like code; agents can't edit it.
-countersign = "0.1.0.dev0"
+countersign = "0.1.0"
 modules = ["core", "adr", "ci", "harness:claude", "harness:pi", "harness:antigravity"]
 ejected = []
 
