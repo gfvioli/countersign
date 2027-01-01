@@ -56,6 +56,12 @@
       "sha256": "bbfdaed1a2581ca5de6be596056bdb2a222642dc8a31400e51c6b33644ddbc9b"
     },
     {
+      "path": "CONTRIBUTING.md",
+      "kind": "block",
+      "block": "contributing",
+      "sha256": "cdc72bf0b4ce0bded2f6e0ce153f8190f30e61fbf1733d1bef481b4655007478"
+    },
+    {
       "path": "docs/adr/0000-template.md",
       "kind": "managed",
       "sha256": "3b96c6b24368e58d014ed389da6af4bd7e5f18d1faee30ea34f8465c1be23173"
