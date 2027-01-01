@@ -41,6 +41,8 @@ Gian decided (issue #2) that PRs may contain multiple commits, and that merges i
 
 Tests on GitHub (issue #20, results in [design 0004](../design/0004-enforcement-layers.md)) confirmed that "restrict updates" stops an App from merging. They also corrected two points above.
 
+(First approved in #72, which was merged before the automation could record the acceptance.)
+
 1. **The default-branch ruleset has no bypass actors,** as [ADR 0004](0004-layered-enforcement.md) already says. Maintainers bypass only the merge-authority ruleset. They need that bypass for every merge, so if it also covered the review rule, an ordinary merge would silently skip a missing approval. This replaces the "pull request" bypass described for single maintainers under Consequences.
 2. **A maintainer's own changes still need an approval.** On a single-maintainer repository, the agent opens the PR, or pushes again after the maintainer's last push (an empty commit is enough). Then the maintainer can approve it.
 3. **A bot's approval is not always worthless.** Decision 3 says that it can never satisfy the code-owner rule. That holds for PRs opened by agents. On a PR opened by the only code owner, GitHub counted the App's approval and the PR could be merged. Agents are kept from approving by the local guard, and only a maintainer can merge, so an agent still cannot get a change into the default branch alone. This is a documented trust assumption.
