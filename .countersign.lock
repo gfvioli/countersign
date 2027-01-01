@@ -1,6 +1,6 @@
 {
   "lock_version": 1,
-  "countersign": "0.1.0-dev0",
+  "countersign": "0.1.0",
   "files": [
     {
       "path": ".agents/hooks.json",
