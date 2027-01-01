@@ -114,6 +114,22 @@ class PushTests(LockCase):
         self.git("rebase", "-q", "origin/main")
         self.push()
 
+    def test_a_policy_newer_than_the_tool_says_to_reinstall(self) -> None:
+        self.git("checkout", "-q", "main")
+        self.write(POLICY, self.read(POLICY).replace('"core", ', '"core", "from-the-future", '))
+        self.commit("newer module")
+        self.publish()
+        self.git("checkout", "-q", "feat")
+        self.write("a.txt", "x\n")
+        self.commit("agent")
+        text = self.assertRefused(self.push, "from-the-future", "uv tool install --reinstall")
+        self.assertNotIn("a human fixes it", text)
+        self.git("checkout", "-q", "main")
+        for command in ("update", "status"):
+            code, _, err = self.cli(command)
+            self.assertEqual(code, 1)
+            self.assertIn("uv tool install --reinstall", err, command)
+
     def test_repositories_that_have_not_adopted_are_not_locked(self) -> None:
         self.git("checkout", "-q", "main")
         self.git("rm", "-q", POLICY)
