@@ -96,8 +96,10 @@ An App can only be installed on repositories of the account that owns it, unless
 ```sh
 uv tool install --reinstall git+https://github.com/gfvioli/countersign
 countersign status                # what differs, and what an update would change
-countersign update                # on a branch, with no uncommitted changes
+countersign update --open-pr      # with no uncommitted changes
 ```
+
+`--open-pr` creates a branch, commits, pushes and opens the pull request as your agent. Add `--as-human` to do it as yourself, or leave out `--open-pr` to only change the files on your current branch.
 
 `update` replaces the files countersign manages and keeps any you changed, listing them for you. To take a file over for good, run `countersign eject <path>`.
 

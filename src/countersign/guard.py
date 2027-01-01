@@ -176,7 +176,7 @@ SHELL_RULES: tuple[ShellRule, ...] = (
             r"|override\b(?!\s+(?:list|revoke)\b)"
             r"|presence\b"
             rf"|protect\b(?!{_REST}--plan\b)"
-            rf"|(?:update|adopt){_REST}--from-source\b"
+            rf"|(?:update|adopt){_REST}--(?:from-source|as-human)\b"
             r"|eject\b"
             r"|init\b)"
         ),

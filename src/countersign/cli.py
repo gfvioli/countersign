@@ -122,14 +122,21 @@ def build_parser() -> argparse.ArgumentParser:
 
     up = sub.add_parser(
         "update",
+        allow_abbrev=False,  # the guard matches the full names of human-only flags
         help="bring managed files to the installed countersign version (leaves changes uncommitted)",
         description="Replaces managed content that is unchanged since the lock, reports (and keeps) "
         "modified content, removes content no longer shipped, and writes the new lock and version. "
-        "Needs a clean working tree; it never commits.",
+        "Needs a clean working tree. It commits only with --open-pr.",
     )
     up.add_argument("--force", action="store_true", help="also replace locally modified managed content")
     up.add_argument("--from-source", action="store_true",
                     help="render from this checkout's src/countersign (countersign's own repository; human-only)")
+    up.add_argument("--branch", action="store_true",
+                    help="work on a new branch, countersign/update-<version>, from the default branch")
+    up.add_argument("--open-pr", action="store_true",
+                    help="--branch, then commit, push and open the pull request as the agent")
+    up.add_argument("--as-human", action="store_true",
+                    help="with --open-pr: use your own signature and gh login instead (human-only)")
     st = sub.add_parser("status", help="installed vs pinned version, drift, pending changes, hooks")
     st.add_argument("--json", action="store_true", help="machine-readable output")
     ej = sub.add_parser("eject", help="make a managed path the project's own (human-only)")
@@ -386,11 +393,27 @@ def cmd_adopt(args: argparse.Namespace) -> int:
 
 
 def cmd_update(args: argparse.Namespace) -> int:
-    from countersign import adopt, update
+    from countersign import adopt, publish, update
 
+    if args.as_human and not args.open_pr:
+        _err("update: --as-human only applies to --open-pr")
+        return EXIT_USAGE
+    if args.from_source and (args.branch or args.open_pr):
+        _err("update: --from-source updates the current branch; it cannot be combined with --branch or --open-pr")
+        return EXIT_USAGE
+    branch = before = ""
     try:
         root = adopt.repo_root()
         version = None
+        if args.as_human:
+            proof, code = require_human("update --open-pr --as-human", {"root": str(root)},
+                                        summary="commit, push and open a pull request as you")
+            if proof is None:
+                return code
+        elif args.open_pr:
+            publish.check_agent(root)
+        if args.branch or args.open_pr:
+            branch, before = publish.start_branch(root, __version__)
         if args.from_source:
             src = root / "src" / "countersign"
             if not (src / "templates").is_dir() or not (root / "pyproject.toml").is_file():
@@ -408,11 +431,10 @@ def cmd_update(args: argparse.Namespace) -> int:
             m = re.search(r'__version__ = "([^"]+)"', (src / "__init__.py").read_text())
             version = m.group(1) if m else None
         result = update.run_update(root, args.force, **({"version": version} if version else {}))
-    except (update.UpdateError, adopt.AdoptError) as exc:
+    except Exception as exc:  # noqa: BLE001 - UpdateError, TemplateError and friends: report, nothing guessed
         _err(f"update: {exc}")
-        return EXIT_ERROR
-    except Exception as exc:  # noqa: BLE001 - TemplateError: report, nothing guessed
-        _err(f"update: {exc}")
+        if branch:
+            _err(f"update: you are on the new branch {branch}; you were on {before}")
         return EXIT_ERROR
     for c in result.changes:
         if c.status != "unchanged":
@@ -421,6 +443,20 @@ def cmd_update(args: argparse.Namespace) -> int:
     if result.modified:
         _err("update: locally modified managed content was kept (listed above). Move the change upstream or "
              "into .countersign.toml, `countersign eject <path>` it, or re-run with --force.")
+    if branch and not result.written:
+        publish.drop_branch(root, branch, before)
+        print(f"Nothing to update; back on {before}.")
+        return EXIT_POLICY if result.modified else EXIT_OK
+    if args.open_pr:
+        if result.modified:
+            _err(f"update: no pull request opened. The changes are uncommitted on {branch}; resolve the files above first.")
+            return EXIT_POLICY
+        try:
+            publish.open_pr(root, result, branch, args.as_human)
+        except publish.PublishError as exc:
+            _err(f"update: {exc}")
+            return EXIT_ERROR
+        return EXIT_OK
     if result.written:
         print("Review, then commit on a branch: `git agent commit -am \"chore(countersign): update to "
               f"{result.new_version}\"` (agents) or `git commit -s -am ...` (humans), and open a PR.")

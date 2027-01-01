@@ -7,7 +7,7 @@ update: bring a repository's managed content to the installed tool's version.
   replaced; modified content is reported and kept (unless `--force`); content no longer shipped is
   removed when unmodified.
 - Requires a clean working tree, so an interrupted update is undone with `git checkout -- . &&
-  git clean -fd`. It never commits: the human (signed commit) or agent (`git agent commit`) does.
+  git clean -fd`. It never commits; `update --open-pr` does that afterwards (publish.py).
 
 status: tool and pinned versions, drift, and whether the git hooks are active.
 eject: record a managed path as the project's own (`ejected` in .countersign.toml); human-only,

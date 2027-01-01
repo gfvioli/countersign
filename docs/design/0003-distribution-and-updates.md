@@ -123,7 +123,11 @@ This is the "pull the skeleton's changes into my app" flow: `uv tool install …
 
 **As built (#17):**
 - `update` writes the changes into the working tree and stops. It prints the commit command for agents (`git agent commit`) and for humans (a signed `git commit -s`), because the tool can't reliably tell which one is running.
-- Branch creation, `--open-pr` and the migrations framework are #54. No migration is needed yet.
+- **Branch and pull request (#54, `countersign.publish`):** `--branch` creates `countersign/update-<version>` from the up-to-date default branch. `--open-pr` also commits, pushes and opens the PR.
+  - The caller says who is acting; the tool never guesses. `--open-pr` acts as the agent. `--open-pr --as-human` uses the human's signature and `gh` login, and is human-only. Detecting a terminal was rejected, because an agent can have one.
+  - It stops before committing when modified files were kept. After `--force` over a modified protected file, the commit lock (0004, R11) refuses the agent's commit, so a human finishes.
+  - When nothing changes, the branch is removed again.
+- The migrations framework comes with the first migration. None is needed yet.
 - "Modified" means the content countersign owns differs from its lock hash. A modified file **keeps its old lock row**, so it stays flagged by `status` until it is resolved with `--force`, `eject`, or by moving the change upstream.
 - Content no longer shipped is removed only when unmodified. For a block, only the block is removed and the rest of the file stays. Hook entries of a dropped harness module are left for the human.
 - Exit codes: 3 when modified content was kept, 1 for errors.

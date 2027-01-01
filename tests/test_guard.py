@@ -218,6 +218,8 @@ class HumanOnlyCommands(GuardTestCase):
             "countersign protect",
             "countersign protect --apply",
             "countersign update --from-source",
+            "countersign update --open-pr --as-human",
+            "countersign update --as-human --force --open-pr",
             "countersign eject scripts/install-hooks.sh",
             "countersign init",
         ):
