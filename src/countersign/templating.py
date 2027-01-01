@@ -76,6 +76,9 @@ MANIFEST: tuple[Entry, ...] = (
     Entry("tools/countersign/accept.py", MANAGED, "adr", "pkg:accept.py", executable=True),
     Entry("docs/adr/0000-template.md", MANAGED, "adr", "templates/managed/docs/adr/0000-template.md"),
     Entry("docs/adr/README.md", SEEDED, "adr", "templates/seeds/docs/adr/README.md"),
+    # ci
+    Entry(".github/workflows/countersign.yml", MANAGED, "ci", "templates/managed/.github/workflows/countersign.yml"),
+    Entry("tools/countersign/policy.py", MANAGED, "ci", "pkg:policy.py"),
     # harnesses
     *_variants(".pi/extensions/countersign.ts", MANAGED, "harness:pi",
                "templates/managed/.pi/extensions/countersign.{engine}.ts"),

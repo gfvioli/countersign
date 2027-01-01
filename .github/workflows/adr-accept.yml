@@ -6,7 +6,7 @@ name: ADR status
 #
 # - Approvers: repository variable ADR_APPROVERS (comma-separated GitHub logins). Without a
 #   value, the maintainers from .countersign.toml (rendered at adopt/update) are used.
-# - Trust: the approver list and tools/adr/accept.py are taken from the PR's *base* commit, so a
+# - Trust: the approver list and tools/countersign/accept.py are taken from the PR's *base* commit, so a
 #   PR can neither add approvers nor change the script that runs with `contents: write`.
 # - The status commit dismisses the first approval ("dismiss stale approvals"), so ADR PRs need a
 #   second approval click before merging. Other PRs are unaffected.

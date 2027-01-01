@@ -1,0 +1,78 @@
+name: countersign
+
+# countersign's policy checks on every pull request: who made each commit and whether it is verified,
+# sign-offs, the PR title, hand-edited managed files and manually accepted ADRs (design 0004, L3).
+#
+# - Trust: the policy script, the accepted bots and the lock are read from the PR's *base* commit,
+#   so a PR cannot change the rules it is checked against. The `policy` job never runs PR code.
+# - `pull_request`, never `pull_request_target`: fork PRs work with a read-only token and no secrets.
+# - Limit: GitHub runs this workflow file as the PR has it. Review changes to it closely; the job
+#   summary lists changed managed files.
+#
+# Require the check "countersign / policy" in the default branch's ruleset.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited] # edited: the title is checked
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: countersign-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  policy:
+    name: countersign / policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the pull request
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if ! git cat-file -e "$BASE:tools/countersign/policy.py" 2>/dev/null; then
+            echo "::notice::The base branch has no countersign policy script yet; checks start once it is merged."
+            exit 0
+          fi
+          git show "$BASE:tools/countersign/policy.py" > "$RUNNER_TEMP/policy.py"
+          python3 "$RUNNER_TEMP/policy.py"
+
+  guard:
+    name: countersign / guard
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The vendored guard blocks and allows what it should
+        run: |
+          guard="$GITHUB_WORKSPACE/tools/countersign/guard.py"
+          [ -f "$guard" ] || { echo "no vendored guard here"; exit 0; }
+          failed=0
+          expect() { # <exit code> <directory> <tool call JSON>
+            code=0
+            (cd "$2" && printf '%s' "$3" | python3 "$guard" check-tool >/dev/null 2>&1) || code=$?
+            if [ "$code" != "$1" ]; then
+              echo "::error::guard exited $code, expected $1, for: $3"
+              failed=1
+            fi
+          }
+          expect 2 "$GITHUB_WORKSPACE" '{"tool":"bash","input":{"command":"gh pr merge 1"}}'
+          expect 2 "$GITHUB_WORKSPACE" '{"tool":"bash","input":{"command":"git push origin main"}}'
+          expect 2 "$GITHUB_WORKSPACE" '{"tool":"read","input":{"path":"~/.ssh/id_ed25519"}}'
+          expect 2 "$GITHUB_WORKSPACE" '{"tool":"write","input":{"path":".countersign.toml","content":"x"}}'
+          expect 2 "$GITHUB_WORKSPACE" 'not json'
+          # Outside the repository, so that project engines are not needed for the allowed call.
+          expect 0 "$RUNNER_TEMP" '{"tool":"bash","input":{"command":"ls"}}'
+          exit "$failed"
