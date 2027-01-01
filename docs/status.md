@@ -17,7 +17,7 @@ countersign makes AI-agent work on GitHub repositories verifiable and human-coun
 | Presence | Passphrase-signed proofs against the trust anchor for every human-only command | [design 0005](design/0005-human-presence-and-overrides.md) |
 | Commits & push | `git agent` (resolver, no fallback, linear branches) and `git agent-push` (GitHub-signed, exact bot authorship, fork-aware `--base`). Both refuse changes to protected paths, except the exact output of `countersign update` | [AGENTS.md §5](../AGENTS.md) |
 | CI policy (L3) | `countersign / policy` (R1, R3, R4, R11, R12) and `countersign / guard` run on every PR; not yet required by a ruleset (#4) | [design 0004](design/0004-enforcement-layers.md) |
-| Distribution | `adopt`, `update`, `status`, `eject`; countersign adopts itself. `update --open-pr` awaits a decision (#54) | [design 0003](design/0003-distribution-and-updates.md) |
+| Distribution | `adopt`, `update`, `status`, `eject`; countersign adopts itself. `update --open-pr` ends in a PR | [design 0003](design/0003-distribution-and-updates.md) |
 | Releases | release-please, run by a dedicated App, keeps a release PR open; a human merging it tags and releases. #61 is `0.1.0` | [releasing](guides/releasing.md) |
 | Packaging & CI | `./scripts/check.sh` (unit tests, the guard on Python 3.9, packaged install tests, ruff, actionlint); `ci / check` on every PR | [AGENTS.md §6](../AGENTS.md) |
 
@@ -41,5 +41,5 @@ The backlog lives exclusively in **GitHub Issues** (labels: `P1`–`P3`, `size: 
 
 | Milestone | Focus | Key Remaining Items |
 | --- | --- | --- |
-| **`v0.1`** | Distribution and GitHub-side enforcement; ledge-rs adopts | #20, #4, #22, #63, #54 (decision), #18 |
+| **`v0.1`** | Distribution and GitHub-side enforcement; ledge-rs adopts | #20, #4, #22, #18 |
 | **later** | TUI and hardening | #23, #24, #25, #32 (deferred decision) |

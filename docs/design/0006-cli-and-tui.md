@@ -31,7 +31,7 @@ countersign token [--repo owner/repo]          → prints an installation token 
 countersign exec [--repo owner/repo] -- <cmd…> → runs cmd with GH_TOKEN/GITHUB_TOKEN for the resolved agent
 
 countersign adopt [--adopt-existing|--overwrite] [--modules …]
-countersign update [--open-pr] [--force] [--from-source]   (--from-source: human-only)
+countersign update [--branch] [--open-pr [--as-human]] [--force] [--from-source]   (--as-human, --from-source: human-only)
 countersign status [--json]
 countersign eject <path>
 
