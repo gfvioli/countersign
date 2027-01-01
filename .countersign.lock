@@ -39,6 +39,12 @@
       "sha256": "166b709fa89cfc53e71447cadc1c1367525490efae06dfc0d2998722ad672827"
     },
     {
+      "path": ".gitignore",
+      "kind": "block",
+      "block": "local",
+      "sha256": "d70949a420159bc7d2ecaf4c0c5b12d6ea1fc213983a77dbc67c2b89515855fd"
+    },
+    {
       "path": ".pi/extensions/countersign.ts",
       "kind": "managed",
       "sha256": "c16a9cf0d77e18959d553817e0a887136861bae6c911b77d143c2698e960ab1e"
@@ -47,7 +53,7 @@
       "path": "AGENTS.md",
       "kind": "block",
       "block": "core-rules",
-      "sha256": "5c0396426f34399c96eb1193fe2e5da3a4bc4e75eea2d0d8a927a2358884e8a3"
+      "sha256": "bbfdaed1a2581ca5de6be596056bdb2a222642dc8a31400e51c6b33644ddbc9b"
     },
     {
       "path": "docs/adr/0000-template.md",

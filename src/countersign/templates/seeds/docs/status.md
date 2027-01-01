@@ -1,8 +1,8 @@
 # Project Status and Roadmap
 
-**Start here**, then read [AGENTS.md](../AGENTS.md) (standing operational rules) and the **`## Handover`** section of the latest log in [docs/sessions/](sessions/README.md).
+**Start here**, then read [AGENTS.md](../AGENTS.md) (standing operational rules).
 
-Keep this file **under 100 lines** as an accurate snapshot of `main`. Historical diaries belong in [docs/sessions/](sessions/README.md); backlog items belong in GitHub Issues.
+Keep this file **under 100 lines** as an accurate snapshot of `main`. Backlog items belong in GitHub Issues, and session notes in `HANDOVER.local.md`, which Git ignores.
 
 ---
 

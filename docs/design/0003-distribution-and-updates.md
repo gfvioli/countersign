@@ -41,9 +41,9 @@ Out of scope: publishing to PyPI (Gian has not decided to; git installs are enou
 | Class | Examples | `adopt` | `update` |
 | --- | --- | --- | --- |
 | **Managed** (countersign owns them entirely) | `tools/countersign/` (guard engine, CI policy check, ADR accept), `.githooks/*`, `.pi/extensions/countersign.ts`, `.github/workflows/countersign.yml`, `adr-accept.yml`, `docs/adr/0000-template.md` | Written | Replaced if unchanged since the last install. If locally modified: **stop and report** (or `--force`, or `countersign eject <path>`) |
-| **Managed block** (countersign owns a delimited region) | `AGENTS.md` (core rules), `.github/CODEOWNERS` (default `*` human-maintainers rule for R6/R19), `CONTRIBUTING.md` (contributor setup), `.gitignore` | Block inserted, creating the file if needed | Only the block is rewritten; the rest of the file belongs to the project |
+| **Managed block** (countersign owns a delimited region) | `AGENTS.md` (core rules), `.github/CODEOWNERS` (default `*` human-maintainers rule for R6/R19), `CONTRIBUTING.md` (contributor setup, #22), `.gitignore` (the local handover file) | Block inserted, creating the file if needed | Only the block is rewritten; the rest of the file belongs to the project |
 | **Managed entries** (structured files without comments) | `.claude/settings.json`, `.agents/hooks.json` | countersign's single hook entry merged in | Only the hook entry whose command invokes `tools/countersign/guard.py` (or the `"countersign"` hook group) is replaced—no custom unknown JSON keys are added, keeping strict harness schemas valid; other user hooks are preserved |
-| **Seeded** (created once, then the project's) | `docs/status.md`, `docs/sessions/`, `docs/design/TEMPLATE.md`, `CLAUDE.md`, PR template | Created if missing | Never touched |
+| **Seeded** (created once, then the project's) | `docs/status.md`, `docs/design/TEMPLATE.md`, `CLAUDE.md`, PR template | Created if missing | Never touched |
 
 Block markers in Markdown:
 ```markdown

@@ -68,6 +68,10 @@ class AdoptTests(unittest.TestCase):
         self.assertIn(("AGENTS.md", "core-rules"), rows)
         self.assertNotIn(("CLAUDE.md", None), rows)
 
+        # Session handovers stay local: no committed session logs, and the notes file is ignored.
+        self.assertFalse((self.repo / "docs/sessions").exists())
+        subprocess.run(["git", "check-ignore", "-q", "HANDOVER.local.md"], cwd=self.repo, check=True)
+
         # Idempotent: a second run plans nothing and writes nothing.
         before = {p: p.read_bytes() for p in self.repo.rglob("*") if p.is_file() and ".git/" not in str(p)}
         code, out, _ = self.adopt()
@@ -83,12 +87,14 @@ class AdoptTests(unittest.TestCase):
         (self.repo / ".claude/settings.json").write_text(json.dumps({"hooks": {"PreToolUse": [mine]}}))
         (self.repo / "docs").mkdir()
         (self.repo / "docs/status.md").write_text("our status\n")
+        (self.repo / ".gitignore").write_text("/build/")
         code, out, err = self.adopt("--maintainer", "alice")
         self.assertEqual(code, 0, err)
         agents = self.read("AGENTS.md")
         self.assertTrue(agents.startswith("# Widgets agents\n\nOur own rules.\n\n<!-- countersign:begin core-rules"))
         self.assertEqual(json.loads(self.read(".claude/settings.json"))["hooks"]["PreToolUse"][1], mine)
         self.assertEqual(self.read("docs/status.md"), "our status\n", "seeded files are never touched")
+        self.assertTrue(self.read(".gitignore").startswith("/build/\n\n# countersign:begin local"))
 
     def test_conflicts_write_nothing_until_resolved(self) -> None:
         (self.repo / ".githooks").mkdir()

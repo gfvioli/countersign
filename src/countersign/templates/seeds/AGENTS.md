@@ -6,7 +6,7 @@ You are working on **<PROJECT_NAME>** — <one-sentence project purpose, core st
 ## Session startup checklist
 
 Start every session by:
-1. Reading [docs/status.md](docs/status.md) (concise snapshot of `main`, active decisions, and milestone pointers) and the **`## Handover`** section of the latest log in [docs/sessions/](docs/sessions/README.md).
+1. Reading [docs/status.md](docs/status.md) (concise snapshot of `main`, active decisions, and milestone pointers) and `HANDOVER.local.md` if it exists (local notes from the previous session).
 2. Checking open pull requests for unanswered review comments (including inline review threads) and merge conflicts (`gh pr list --json number,title,mergeable,reviewDecision`).
 3. Confirming local git and harness hooks are active (`./scripts/install-hooks.sh` if `git config --get core.hooksPath` is not `.githooks`).
 <!-- SKELETON: If this repo has an additional rule-zero policy (e.g. CLEAN_ROOM.md or regulatory wall), add it here as step 0. -->
@@ -28,7 +28,6 @@ Start every session by:
 - `docs/status.md`: concise live state on `main`, active decisions, and milestone pointers.
 - `docs/adr/`: immutable Architecture Decision Records (`Proposed` → auto-`Accepted` on PR approval).
 - `docs/design/`: living subsystem design notes.
-- `docs/sessions/`: archived session logs and cross-session `## Handover` briefs.
 - `scripts/check.sh`: canonical local verification entrypoint (format, lint, types, tests, policy checks).
 - `.countersign.toml` / `.countersign.lock`: countersign policy and the record of its managed files (`countersign status`).
 - `tools/countersign/`: the vendored guard and ADR automation (managed by countersign).

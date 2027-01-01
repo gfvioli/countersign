@@ -34,7 +34,7 @@ Separate **architectural design** from **code execution** using a mandatory desi
 2. **Three-tier documentation hygiene (no status sprawl).**
    - `AGENTS.md`: evergreen operational rules and codebase map only.
    - `docs/status.md`: concise (<100 lines) live snapshot of `main` and active milestone pointers.
-   - `docs/sessions/YYYY-MM-DD-session-N.md`: append-only session logs ending with a **`## Handover`** section (state on `main`, exact next wave, human gates, and gotchas) so any agent harness or model can pick up seamlessly.
+   - `HANDOVER.local.md`: local notes for the next session (where work stopped, exact next steps, human gates, and gotchas), overwritten at the end of each session so any agent harness or model can pick up seamlessly. Git ignores it: **never commit it**, and put anything others need in an issue, an ADR, a design note, or this file.
 3. **Conflict-free waves & no stacked PRs.**
    - Always branch from up-to-date `main` (`git checkout main && git pull --ff-only`).
    - Group concurrent autonomous work into **orthogonal waves of 2–4 PRs** touching disjoint modules/files rather than opening 15–20 overlapping PRs that thrash lockfiles, schemas, and CI minutes. Land foundational core/trait changes before fanning out to downstream consumers.

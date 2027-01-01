@@ -1,8 +1,8 @@
 # Project Status and Roadmap
 
-**Start here**, then read [AGENTS.md](../AGENTS.md) (standing operational rules) and the **`## Handover`** section of the latest log in [docs/sessions/](sessions/README.md).
+**Start here**, then read [AGENTS.md](../AGENTS.md) (standing operational rules).
 
-Keep this file **under 100 lines** as an accurate snapshot of `main`. Historical diaries belong in [docs/sessions/](sessions/README.md); backlog items belong in GitHub Issues.
+Keep this file **under 100 lines** as an accurate snapshot of `main`. Backlog items belong in GitHub Issues, and session notes in `HANDOVER.local.md`, which Git ignores.
 
 ---
 
@@ -12,12 +12,13 @@ countersign makes AI-agent work on GitHub repositories verifiable and human-coun
 
 | Area | State on `main` | Reference |
 | --- | --- | --- |
-| Guard (L1) | `countersign guard`: credentials (R15), `gh` only with the agent token (R16), no approvals (R19), human-only commands, self-protection (R11) incl. `.countersign.toml`, `locked_paths`, `extra_engines` dispatch. countersign's adapters call the *installed* guard. | [design 0004](design/0004-enforcement-layers.md) |
+| Guard (L1) | `countersign guard`: credentials (R15), `gh` only with the agent token (R16), no approvals (R19), human-only commands, self-protection (R11) incl. `.countersign.toml`, `extra_engines` dispatch, and `locked_paths` under their own overridable rule. countersign's adapters call the *installed* guard. | [design 0004](design/0004-enforcement-layers.md) |
 | Identities | `identity add human|agent`, `scope`, `grant`, `rotate-key`, `remove`, `import`, `list`; `token`, `exec`; `doctor` | [design 0002](design/0002-identities-and-credentials.md) |
 | Presence | Passphrase-signed proofs against the trust anchor for every human-only command | [design 0005](design/0005-human-presence-and-overrides.md) |
-| Commits & push | `git agent` (resolver, no fallback, linear branches) and `git agent-push` (GitHub-signed, exact bot authorship, fork-aware `--base`) | [AGENTS.md §5](../AGENTS.md) |
-| CI policy (L3) | Engine merged (`countersign.policy`: R1, R3, R4, R12); workflow wiring pending (#19) | [design 0004](design/0004-enforcement-layers.md) |
-| Distribution | Templates, `.countersign.toml`, lock (#46) and `adopt` (#47) in review; `update` next (#17) | [design 0003](design/0003-distribution-and-updates.md) |
+| Commits & push | `git agent` (resolver, no fallback, linear branches) and `git agent-push` (GitHub-signed, exact bot authorship, fork-aware `--base`). Both refuse changes to protected paths, except the exact output of `countersign update` | [AGENTS.md §5](../AGENTS.md) |
+| CI policy (L3) | `countersign / policy` (R1, R3, R4, R11, R12) and `countersign / guard` run on every PR; not yet required by a ruleset (#4) | [design 0004](design/0004-enforcement-layers.md) |
+| Distribution | `adopt`, `update`, `status`, `eject`; countersign adopts itself. `update --open-pr` awaits a decision (#54) | [design 0003](design/0003-distribution-and-updates.md) |
+| Releases | release-please, run by a dedicated App, keeps a release PR open; a human merging it tags and releases. #61 is `0.1.0` | [releasing](guides/releasing.md) |
 | Packaging & CI | `./scripts/check.sh` (unit tests, the guard on Python 3.9, packaged install tests, ruff, actionlint); `ci / check` on every PR | [AGENTS.md §6](../AGENTS.md) |
 
 ---
@@ -40,5 +41,5 @@ The backlog lives exclusively in **GitHub Issues** (labels: `P1`–`P3`, `size: 
 
 | Milestone | Focus | Key Remaining Items |
 | --- | --- | --- |
-| **`v0.1`** | Distribution and GitHub-side enforcement; ledge-rs adopts | #15/#16 (in review), #17, #18, #19, #20, #4, #21, #31, #22 |
+| **`v0.1`** | Distribution and GitHub-side enforcement; ledge-rs adopts | #20, #4, #22, #63, #54 (decision), #18 |
 | **later** | TUI and hardening | #23, #24, #25, #32 (deferred decision) |

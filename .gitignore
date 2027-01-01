@@ -4,3 +4,8 @@ __pycache__/
 /dist/
 *.egg-info/
 /.venv/
+
+# countersign:begin local (managed by countersign: change .countersign.toml or upstream, not here)
+# Handover notes between agent sessions: local, never committed
+HANDOVER.local.md
+# countersign:end local
