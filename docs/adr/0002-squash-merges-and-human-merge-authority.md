@@ -37,7 +37,7 @@ Gian decided (issue #2) that PRs may contain multiple commits, and that merges i
   - On a single-maintainer repository, **agent PRs need only the maintainer's approval**: the bot opened them and the bot pushed them. The maintainer needs the "pull request" bypass mode only when they **opened the PR themselves** (GitHub never lets authors approve their own PRs), or **made the latest push** to it (the most recent push must be approved by someone other than its pusher). The bypass is not needed again once the agent pushes after them.
   - If black-box verification shows that "restrict updates" does not stop App merges, R7 falls back to the guard and becomes a documented trust assumption, through an amendment to this ADR.
 
-## Amendment (2027-01-01, Proposed): the review rule has no bypass, and what a bot's approval can do
+## Amendment (2027-01-01, gfvioli; #74): the review rule has no bypass, and what a bot's approval can do
 
 Tests on GitHub (issue #20, results in [design 0004](../design/0004-enforcement-layers.md)) confirmed that "restrict updates" stops an App from merging. They also corrected two points above.
 
