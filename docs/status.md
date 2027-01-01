@@ -41,5 +41,5 @@ The backlog lives exclusively in **GitHub Issues** (labels: `P1`–`P3`, `size: 
 
 | Milestone | Focus | Key Remaining Items |
 | --- | --- | --- |
-| **`v0.1`** | Distribution and GitHub-side enforcement; ledge-rs adopts | #20, #4, #22, #18 |
+| **`v0.1`** | Distribution and GitHub-side enforcement; ledge-rs adopts | #4, #22, #18 |
 | **later** | TUI and hardening | #23, #24, #25, #32 (deferred decision) |

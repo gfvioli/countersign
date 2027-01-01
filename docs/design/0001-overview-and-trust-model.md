@@ -75,7 +75,7 @@ What decides the flow is **where the agent's App is installed**, not who the per
   Example: **Alice contributes to countersign.** Her agent's App is `alice-agent`, owned by her account `alice`.
   1. Alice forks `gfvioli/countersign` to `alice/countersign` and installs `alice-agent` there.
   2. Her agent commits with `git agent commit` and runs `git agent-push` against her fork remote (passing `--base upstream/main` when `alice/countersign`'s `main` lags upstream; the identity resolver inspects Git's push remote so `gh repo fork` clones work without rewiring `origin`). The commits are `Verified` as `alice-agent[bot]`.
-  3. An installation token for `alice/countersign` has no installation on `gfvioli/countersign`. The PR from `alice:<branch>` into `gfvioli/countersign` is opened by the agent if GitHub permits cross-fork PR creation with a fork installation token (**to verify, wave 4 `#20`**); otherwise `git agent-push` prints the exact `gh pr create --repo gfvioli/countersign --head alice:<branch>` command for Alice to run with her own login.
+  3. An installation token for `alice/countersign` cannot open a PR in `gfvioli/countersign` (verified in `#20`: HTTP 403). `git agent-push` prints the exact `gh pr create --repo gfvioli/countersign --head alice:<branch>` command, and Alice runs it with her own login.
   4. On the first PR, upstream CI fails R1 with "unknown agent `alice-agent[bot]`". Alice (or a maintainer) opens a small PR adding `alice-agent[bot]` to `[agents] accepted_bots`. A maintainer reviews and merges it, explicitly vouching for her agent.
   5. CI now classifies every commit as Alice's agent's or Alice's. Gian approves and squash-merges.
 

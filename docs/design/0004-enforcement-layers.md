@@ -48,7 +48,7 @@ A rule is **covered** when L3 or L4 enforces it. Rules that can only run in L1 o
 | R16 | Agents never use the human's `gh` login | **yes** (below) | – | – | – |
 | R17 | Agents never change repository settings or rulesets | yes (`countersign protect` is human-only) | – | – | App has no `administration` permission |
 | R18 | Agents never bypass hooks (`--no-verify`, unsetting `core.hooksPath`) | yes | – | via R3/R11 | – |
-| R19 | **Agents never approve PRs** (they open them; humans approve) | yes (`gh pr review --approve`; review APIs with `event: APPROVE`) | – | – | **R6: code-owner approval required, and CODEOWNERS lists only humans**, so no bot approval can satisfy it |
+| R19 | **Agents never approve PRs** (they open them; humans approve) | yes (`gh pr review --approve`; review APIs with `event: APPROVE`) | – | – | **R6 on PRs opened by agents: a human code owner must approve.** On a PR opened by a code owner, GitHub counts a bot's approval, so there the guard (L1) is the only protection; a maintainer still has to merge |
 
 ### R1: commit classification in the CI policy check
 
@@ -79,16 +79,23 @@ Rulesets combine, and the most restrictive rule wins. countersign owns three:
 
 Two of them are on the default branch:
 
-- **`countersign: default branch`**: `pull_request` (with R6 and R8), `required_signatures`, `required_status_checks` (strict; `countersign / policy` plus `[protect] required_checks`), `non_fast_forward`, `deletion`. **Bypass (`pull_request` mode only, never direct push):** the human-maintainer role/team actors mapped from `[project] maintainers` (never `Integration` App actors), so a solo maintainer can merge a human-opened PR or a PR where the maintainer pushed last (GitHub forbids self-approval, and ruleset bypasses are scoped per ruleset—a bypass on `countersign: merge authority` alone would not satisfy `countersign: default branch`).
+- **`countersign: default branch`**: `pull_request` (with R6 and R8), `required_signatures`, `required_status_checks` (strict; `countersign / policy` plus `[protect] required_checks`), `non_fast_forward`, `deletion`. **No bypass actors** ([ADR 0002](../adr/0002-squash-merges-and-human-merge-authority.md), amendment of 2027-01-01): a maintainer uses the bypass of `countersign: merge authority` for every merge, and it must not skip the review as well.
 - **`countersign: merge authority`**: `update` ("restrict updates": only actors with bypass permission can update the ref). **Bypass:** the same human-maintainer role/team actors (`RepositoryRole: Admin` on personal repos; `Admin`/`Maintain` or an explicit maintainers `Team` on organization repos—GitHub repository rulesets do not accept individual user logins). Never `Integration` (App) actors.
 
-The App has `contents: write`, so it could call the merge API. Under "restrict updates" the merge is rejected because the App is not a bypass actor. Human maintainers merge through the UI or API: on normal agent-opened PRs their approval satisfies R6 without using any bypass, and `pull_request` bypass mode never allows direct pushes to `main`.
+The App has `contents: write`, so it could call the merge API. Under "restrict updates" the merge is rejected because the App is not a bypass actor. Human maintainers merge through the UI or API: on normal agent-opened PRs their approval satisfies R6, they merge with the `merge authority` bypass (`--admin` in `gh`), and `pull_request` bypass mode never allows direct pushes to `main`.
 
-**Must be verified (black-box, `#20`, before coding `#4` and `#19` in wave 4):**
-1. A PR merge counts as an update under "restrict updates" (blocking an App token while permitting a maintainer, testing whether `countersign: merge authority` requires `bypass_mode: "pull_request"` or `"always"` while `countersign: default branch` enforces `pull_request`-only). If it does not block App merges, the fallback is R7 at L1 only, documented as a trust assumption via a `Proposed` ADR amendment. R6 and R19 still hold: no merge happens without a human code owner's approval.
-2. Whether an App's review approval counts toward `required_approving_review_count`. R6 makes the answer irrelevant for code-owner paths, and the test records it for the summary.
-3. Whether an agent whose App is installed only on a **fork** can open the PR into the upstream repository with its installation token ([0001](0001-overview-and-trust-model.md), contribution flows). If it can't, the contributor opens it, and `git agent-push` prints the exact `gh pr create` command for the human.
-4. ~~Whether the `adr-accept` status commit (pushed with `GITHUB_TOKEN`) dismisses the approval and needs a second approval~~ (**confirmed on PR `#3`:** the status commit dismisses the first approval, and the maintainer clicks approve a second time before squash-merging).
+**Verified on GitHub (`#20`, 2027-01-01, on a throwaway public repository):**
+
+| Question | Result |
+| --- | --- |
+| Does "restrict updates" stop an App from merging? | **Yes.** GitHub refuses the merge API and `gh pr merge --admin` ("Cannot update this protected ref"), even on an approved PR |
+| Can a maintainer merge with `bypass_mode: "pull_request"`? | **Yes**; `"always"` is not needed. With `gh`, every merge needs `--admin`, even after approval, because using the bypass is explicit |
+| Can a maintainer with that bypass skip the review? | **Not when `countersign: default branch` has no bypass actors** ("Waiting on code owner review"). If it had them, the `--admin` that every merge needs would skip the review too |
+| Does an App's approval count? | **Yes** towards the number of approvals. On an agent's PR the code owner's review is still required. On a PR **opened by the only code owner**, the App's approval was enough and the PR merged |
+| Can an agent open a PR upstream from a fork, when its App is not installed there? | **No**: HTTP 403. The contributor opens it with the command `git agent-push` prints |
+| Does the `adr-accept` status commit dismiss the approval? | **Yes** (PR `#3`): the maintainer approves a second time |
+
+`reviewDecision` and `mergeStateStatus` do not show whether the code-owner rule is met: an approved and mergeable PR is `APPROVED` and `BLOCKED` at the same time. Only a merge attempt shows it.
 
 ### R16: the human's `gh` login
 
@@ -138,8 +145,8 @@ GitHub never counts a PR author's approval of their own PR, and R6 requires the 
 | PR opened by | Latest push by | Maintainer's approval sufficient? |
 | --- | --- | --- |
 | Agent (bot) | Agent (bot) | **Yes**: the normal case, no bypass needed |
-| Agent (bot) | Maintainer | No: needs the bypass, or another human, or the agent pushes again |
-| Maintainer | anyone | No: the author can't approve, so it needs the bypass ("pull request" mode) or another human |
+| Agent (bot) | Maintainer | No: the agent pushes again (an empty commit is enough), or another human approves |
+| Maintainer | anyone | No: the author can't approve, so another human must. A single maintainer lets the agent open the PR instead |
 
 ### ADR acceptance under the rulesets
 
@@ -176,6 +183,7 @@ How it interacts with R1 and R6:
 ### Trust assumptions (enforced locally only, or not at all)
 
 - A human **who knowingly gives an agent their key passphrase or `gh` login** defeats attribution, and nothing on GitHub can detect it.
+- An agent that evades the guard can approve a PR **opened by a code owner**, and GitHub counts it. A maintainer still has to merge it.
 - The guard is a guardrail, not a sandbox. Deliberately obfuscated commands (a Python subprocess, `'git' commit`) can get past L1. They still hit L3/L4 on GitHub: an unverified or misattributed commit fails R1, and merges are blocked by R7.
 - Future hardening, not in v0.1: run agents as a **separate OS user** that has no access to the human's home directory. That would make R15 and R16 hold even against deliberate evasion.
 
